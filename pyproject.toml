@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "meterminder"
+version = "0.1.0"
+description = "An agent that keeps a prepaid electricity meter topped up inside hard spending limits."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+meterminder = "meterminder.cli:main"
+
+[tool.setuptools]
+packages = ["meterminder"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
