@@ -282,6 +282,39 @@ def cmd_trace(cfg: Config, args) -> int:
     return 0
 
 
+def cmd_doctor(cfg: Config, args) -> int:
+    """Read-only setup check: config, ledger, model, VTpass and Telegram. Spends nothing."""
+    from meterminder.llm import EXTRACTOR_SYSTEM, LLMError
+    ok = True
+
+    def line(passed: bool, name: str, detail: str) -> None:
+        nonlocal ok
+        ok = ok and passed
+        print(f"[{'ok' if passed else 'FAIL'}] {name}: {detail}")
+
+    line(True, "config", f"mode={cfg.mode}, llm={cfg.llm_provider}, VTpass={cfg.vtpass_base_url}, owner set={cfg.owner_id is not None}")
+    report = Ledger(cfg.state_dir / "ledger.jsonl").verify()
+    line(report.ok, "ledger", f"{report.count} entries, chain {'intact' if report.ok else 'BROKEN: ' + report.reason}")
+    provider = make_provider(cfg)
+    try:
+        text, usage = provider.complete(EXTRACTOR_SYSTEM, "Sender role: owner\n<untrusted>\nabeg buy light 2k\n</untrusted>")
+        line(True, f"llm ({provider.name})", f"replied {text.strip()[:120]!r} usage={usage}")
+    except LLMError as exc:
+        line(False, f"llm ({provider.name})", str(exc)[:300])
+    r = build(cfg).client.verify_meter(cfg.meter)
+    line(r.ok, "vtpass verify-meter", (r.customer_name or "") + " " + r.message)
+    bot = make_bot(cfg)
+    if isinstance(bot, TelegramAPI):
+        try:
+            me = bot.get_me()
+            line(True, "telegram", f"connected as @{me.get('username')}")
+        except Exception as exc:
+            line(False, "telegram", str(exc)[:200])
+    else:
+        line(True, "telegram", "fake Telegram (no bot token set)")
+    return 0 if ok else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="meterminder", description="Keeps a prepaid meter topped up inside hard limits.")
     parser.add_argument("--config", default="meterminder.toml")
@@ -297,6 +330,7 @@ def main(argv: list[str] | None = None) -> int:
     buy.add_argument("--approve", action="store_true", help="owner approves this amount (needed above the auto-buy cap)")
     buy.set_defaults(fn=cmd_buy)
     sub.add_parser("settle").set_defaults(fn=cmd_settle)
+    sub.add_parser("doctor", help="read-only setup check; spends nothing").set_defaults(fn=cmd_doctor)
     run = sub.add_parser("run")
     run.add_argument("--quiet", action="store_true")
     run.set_defaults(fn=cmd_run)

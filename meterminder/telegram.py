@@ -47,6 +47,9 @@ class TelegramAPI:
             raise TelegramError(f"{method} failed: {data.get('description')}")
         return data.get("result")
 
+    def get_me(self) -> dict[str, Any]:
+        return self._call("getMe", {})
+
     def get_updates(self, offset: int | None) -> list[dict[str, Any]]:
         payload: dict[str, Any] = {"timeout": 0, "allowed_updates": ["message", "callback_query"]}
         if offset is not None:

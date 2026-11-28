@@ -1,0 +1,28 @@
+name: MeterMinder doctor
+
+# Manual, read-only setup check: config, ledger, model, VTpass verify and Telegram. Spends nothing.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  models: read
+
+jobs:
+  doctor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      MM_MODE: ${{ vars.MM_MODE || 'mock' }}
+      MM_LLM: ${{ vars.MM_LLM || 'auto' }}
+      VTPASS_API_KEY: ${{ secrets.VTPASS_API_KEY }}
+      VTPASS_SECRET_KEY: ${{ secrets.VTPASS_SECRET_KEY }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_OWNER_ID: ${{ secrets.TELEGRAM_OWNER_ID }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m meterminder doctor
