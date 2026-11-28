@@ -285,6 +285,17 @@ def cmd_trace(cfg: Config, args) -> int:
     return 0
 
 
+def cmd_reset(cfg: Config, args) -> int:
+    """Mock mode only: wipe local state so each demo starts clean."""
+    if cfg.mode != "mock":
+        print("reset only works in mock mode; the sandbox ledger is the audit trail and is never wiped")
+        return 2
+    import shutil
+    shutil.rmtree(cfg.state_dir, ignore_errors=True)
+    print(f"mock state cleared ({cfg.state_dir})")
+    return 0
+
+
 def cmd_doctor(cfg: Config, args) -> int:
     """Read-only setup check: config, ledger, model, VTpass and Telegram. Spends nothing."""
     from meterminder.llm import EXTRACTOR_SYSTEM, LLMError
@@ -349,6 +360,7 @@ def main(argv: list[str] | None = None) -> int:
     buy.set_defaults(fn=cmd_buy)
     sub.add_parser("settle").set_defaults(fn=cmd_settle)
     sub.add_parser("doctor", help="read-only setup check; spends nothing").set_defaults(fn=cmd_doctor)
+    sub.add_parser("reset", help="mock mode only: clear local state").set_defaults(fn=cmd_reset)
     run = sub.add_parser("run")
     run.add_argument("--quiet", action="store_true")
     run.add_argument("--defer-llm", action="store_true", help="exit 75 before any model call if this run needs the model")
