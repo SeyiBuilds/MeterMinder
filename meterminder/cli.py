@@ -304,8 +304,23 @@ def cmd_doctor(cfg: Config, args) -> int:
         line(True, f"llm ({provider.name})", f"replied {text.strip()[:120]!r} usage={usage}")
     except LLMError as exc:
         line(False, f"llm ({provider.name})", str(exc)[:300])
+    def shape(value: str | None) -> str:
+        if not value:
+            return "missing"
+        prefix = value[:3] if value[:3].upper() in ("SK_", "PK_") else "no SK_/PK_ prefix"
+        return f"{len(value)} chars, {prefix}"
+
+    if cfg.mode == "sandbox":
+        secret_ok = bool(cfg.vtpass_secret_key and cfg.vtpass_secret_key.upper().startswith("SK_"))
+        api_ok = bool(cfg.vtpass_api_key and not cfg.vtpass_api_key.upper().startswith(("SK_", "PK_")))
+        line(api_ok and secret_ok, "vtpass key format",
+             f"api-key {shape(cfg.vtpass_api_key)} (expect no prefix); secret-key {shape(cfg.vtpass_secret_key)} (expect SK_)")
     r = build(cfg).client.verify_meter(cfg.meter)
-    line(r.ok, "vtpass verify-meter", (r.customer_name or "") + " " + r.message)
+    raw = r.raw or {}
+    detail = (r.customer_name or "") + " " + r.message
+    if not r.ok:
+        detail += f" | VTpass said: code={raw.get('code')} description={raw.get('response_description')!r} content={str(raw.get('content'))[:120]}"
+    line(r.ok, "vtpass verify-meter", detail)
     bot = make_bot(cfg)
     if isinstance(bot, TelegramAPI):
         try:

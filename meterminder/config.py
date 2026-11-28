@@ -176,8 +176,8 @@ def load_config(
             f"refusing VTpass base URL {base_url!r}: MeterMinder only talks to {SANDBOX_BASE_URL}"
         )
 
-    api_key = merged_env.get("VTPASS_API_KEY") or None
-    secret_key = merged_env.get("VTPASS_SECRET_KEY") or None
+    api_key = (merged_env.get("VTPASS_API_KEY") or "").strip().strip('"').strip("'") or None
+    secret_key = (merged_env.get("VTPASS_SECRET_KEY") or "").strip().strip('"').strip("'") or None
     if mode == "sandbox" and not (api_key and secret_key):
         raise ConfigError("sandbox mode needs VTPASS_API_KEY and VTPASS_SECRET_KEY")
 
