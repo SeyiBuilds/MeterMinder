@@ -414,6 +414,17 @@ class Agent:
             self.bot.answer_callback(str(cb.get("id", "")), reply)
         except TelegramError:
             pass
+        # Replace the buttons with the outcome so the card never looks stuck.
+        msg = cb.get("message") or {}
+        chat_id, message_id = (msg.get("chat") or {}).get("id"), msg.get("message_id")
+        if chat_id and message_id and self.role_of(user_id) == "owner":
+            status = {"approved": "Approved, buying now", "denied": "Denied, nothing bought"}.get((pending or {}).get("status", ""), "Expired, nothing bought")
+            if not (pending and pending["id"] == approval_id):
+                status = "Expired, nothing bought"
+            try:
+                self.bot.edit(int(chat_id), int(message_id), f"{msg.get('text', 'Approval needed')}\nStatus: {status}")
+            except TelegramError:
+                pass
 
     def is_killed(self) -> bool:
         self.poll()

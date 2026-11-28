@@ -170,6 +170,8 @@ def test_over_cap_needs_owner_tap(world):
     s = world.agent().run()
     assert s.outcome == "bought" and world.pays() == 1
     assert any(e["type"] == "approval" for e in Ledger(world.cfg.state_dir / "ledger.jsonl").entries())
+    edits = [m for m in world.bot.messages() if m["op"] == "edit" and "Status: Approved" in m["text"]]
+    assert len(edits) == 1 and edits[0]["text"].startswith("Approval needed")
 
 
 def test_unanswered_approval_expires(world):

@@ -93,7 +93,12 @@ class FakeTelegram:
         self._queue({"message": {"from": {"id": user_id, "first_name": name}, "chat": {"id": user_id}, "text": text}})
 
     def tap(self, user_id: int, data: str) -> None:
-        self._queue({"callback_query": {"id": f"cb{user_id}", "from": {"id": user_id}, "data": data}})
+        cb: dict[str, Any] = {"id": f"cb{user_id}", "from": {"id": user_id}, "data": data}
+        for m in reversed(self._read(self.outbox)):
+            if m.get("op") == "send" and any(b.get("callback_data") == data for row in (m.get("buttons") or []) for b in row):
+                cb["message"] = {"chat": {"id": m["chat_id"]}, "message_id": m["message_id"], "text": m["text"]}
+                break
+        self._queue({"callback_query": cb})
 
     @staticmethod
     def _read(path: Path) -> list[dict[str, Any]]:
