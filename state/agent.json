@@ -1,5 +1,5 @@
 {
- "telegram_offset": 32198000,
+ "telegram_offset": 32198001,
  "processed_files": [],
  "queued_messages": [],
  "facts": [
@@ -18,17 +18,40 @@
    "confidence": 0.5,
    "sender_id": 7130680780,
    "ts": "2026-11-28T14:14:35.104193+00:00"
+  },
+  {
+   "id": "f2",
+   "source": "telegram",
+   "sender_role": "owner",
+   "kind": "reading",
+   "summary": "Meter shows 5 units left",
+   "units_kwh": 5.0,
+   "instruction": "none",
+   "amount_ngn": null,
+   "supply_hours_per_day": null,
+   "suspicious": false,
+   "suspicion_reason": "",
+   "confidence": 1.0,
+   "sender_id": 7130680780,
+   "ts": "2026-11-28T14:57:39.416194+00:00"
   }
  ],
  "pending_approval": null,
  "alerts_sent": [],
- "fact_counter": 1,
+ "fact_counter": 2,
  "meter": {
-  "units_kwh": 39.742,
-  "updated_at": "2026-11-28T14:16:14Z",
+  "units_kwh": 5.0,
+  "updated_at": "2026-11-28T14:57:39Z",
   "band": "B",
   "load_kw": 0.4,
   "supply_hours_per_day": 18.0,
-  "readings": []
+  "readings": [
+   {
+    "ts": "2026-11-28T14:57:39Z",
+    "kind": "reading",
+    "value": 5.0,
+    "source": "owner via telegram"
+   }
+  ]
  }
 }
