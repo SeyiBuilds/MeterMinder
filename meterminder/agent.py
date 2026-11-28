@@ -468,7 +468,9 @@ class Agent:
             if not needs_plan:
                 self.log("decided", "code", {"step": "plan", "provider": "code", "action": "hold", "reason": f"{days_left:.1f} days left; nothing new to act on"})
                 return RunSummary("", "idle", f"{days_left:.1f} days left")
+            low = days_left < self.cfg.household.buy_below_days
             situation = {
+                "forecast_says": "buy" if low else "no need",
                 "days_left": round(days_left, 2), "units_kwh": meter.units_kwh, "supply_hours_per_day": meter.supply_hours_per_day,
                 "buy_below_days": self.cfg.household.buy_below_days, "suggested_amount_ngn": suggested,
                 "auto_buy_cap_ngn": self.cfg.limits.auto_buy_cap_ngn,
@@ -479,6 +481,14 @@ class Agent:
             plan_dict = brain.plan(situation)
             if plan_dict is None:
                 return RunSummary("", "hold", "planner output was invalid")
+            # Numbers are code's job. If the forecast says buy and the planner holds without a trusted
+            # household reason (a hold instruction it cites, or a conflict), the planner misread the numbers.
+            cited_hold = any(f["id"] in plan_dict["facts_used"] for f in trusted_holds)
+            if low and plan_dict["action"] == "hold" and not cited_hold and not trusted_holds and not plan_dict["conflicts"]:
+                self.log("decided", "code", {"step": "plan override", "planner_action": "hold", "used_action": "buy",
+                                             "reason": f"forecast is {days_left:.1f} days, below {self.cfg.household.buy_below_days:g}; planner gave no household reason to hold"})
+                plan_dict = {**plan_dict, "action": "buy", "amount_ngn": suggested,
+                             "reason": f"{days_left:.1f} days of units left", "facts_used": ["meter"] + plan_dict["facts_used"]}
 
         # Code checks on the plan before policy: is there a verifiable need, and is the amount grounded?
         by_id = {f["id"]: f for f in facts}

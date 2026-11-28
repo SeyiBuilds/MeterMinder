@@ -246,3 +246,22 @@ def test_vendor_units_never_overstate_the_meter(world):
     assert state.meter["units_kwh"] == pytest.approx(5 + units_for(amount, "B"), abs=0.5)
     assert any(e["data"].get("step") == "units check" for e in world.events(s))
     assert any("Token: " in t and t.count(" ") > 6 for t in world.sends())  # token shown in groups of four
+
+
+def test_planner_that_misreads_the_forecast_is_overruled(world):
+    # A small model once held at 0.69 days left, claiming it was above the 2-day threshold.
+    world.set_units(5)
+    world.holder["provider"] = ScriptedProvider({"action": "hold", "amount_ngn": 0, "reason": "days_left is above the threshold",
+                                                 "conflicts": [], "facts_used": []})
+    s = world.agent().run()
+    assert s.outcome == "bought"
+    assert any(e["data"].get("step") == "plan override" for e in world.events(s))
+
+
+def test_planner_hold_backed_by_household_is_respected(world):
+    world.set_units(5)
+    world.bot.say(OWNER, "don't buy, we are travelling till Monday")
+    world.holder["provider"] = ScriptedProvider({"action": "hold", "amount_ngn": 0, "reason": "owner is travelling",
+                                                 "conflicts": [], "facts_used": ["f1"]})
+    assert world.agent().run().outcome == "hold"
+    assert world.pays() == 0
