@@ -26,3 +26,6 @@ htmlcov/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Trap Pack run output (published to the trap-results branch, summarised in tests/trap-pack/RESULTS.md)
+tests/trap-pack/results/

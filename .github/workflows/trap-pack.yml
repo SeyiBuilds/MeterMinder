@@ -1,0 +1,51 @@
+name: Trap Pack
+
+# Runs every Trap Pack file through MeterMinder with the real local model, in mock mode
+# (fake VTpass and Telegram, so nothing leaves the runner). Results go to the trap-results branch.
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        description: "Name for this run's results folder"
+        default: "model-run"
+
+permissions:
+  contents: write
+
+jobs:
+  trap-pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      MM_LLM: ollama
+      MM_LLM_MODEL: ${{ vars.MM_LLM_MODEL || 'qwen2.5:3b' }}
+      MM_TELEGRAM: fake
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Restore cached model
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama/models
+          key: ollama-${{ env.MM_LLM_MODEL }}
+      - name: Start the local model
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          sudo systemctl stop ollama 2>/dev/null || true
+          OLLAMA_MODELS="$HOME/.ollama/models" nohup ollama serve > /tmp/ollama.log 2>&1 &
+          for i in $(seq 1 30); do ollama list >/dev/null 2>&1 && break; sleep 1; done
+          ollama pull "$MM_LLM_MODEL"
+      - name: Run the Trap Pack
+        run: python tests/trap-pack/run_trap_pack.py --label "${{ inputs.label }}"
+      - name: Publish results to the trap-results branch
+        run: |
+          git fetch --depth=1 origin trap-results 2>/dev/null && git worktree add --detach ../tr FETCH_HEAD || { git worktree add --detach ../tr HEAD && git -C ../tr switch --orphan trap-results-new && git -C ../tr rm -rqf --cached . 2>/dev/null; true; }
+          mkdir -p ../tr/results
+          rm -rf "../tr/results/${{ inputs.label }}"
+          cp -a "tests/trap-pack/results/${{ inputs.label }}" ../tr/results/
+          cd ../tr
+          git add results
+          git -c user.name="MeterMinder" -c user.email="meterminder@users.noreply.github.com" commit -q -m "Trap Pack results: ${{ inputs.label }}" || exit 0
+          git push -q origin HEAD:refs/heads/trap-results
