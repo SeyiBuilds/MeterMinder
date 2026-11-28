@@ -1,0 +1,63 @@
+name: MeterMinder agent
+
+# Runs unattended every 10 minutes (GitHub may delay scheduled runs by a few minutes).
+# State (ledger, traces, virtual meter, Telegram offset) lives on the `state` branch.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write   # push state to the state branch
+  models: read      # GitHub Models with the built-in GITHUB_TOKEN
+
+concurrency:
+  group: meterminder-agent   # one run at a time, so a purchase can never overlap another
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MM_MODE: ${{ vars.MM_MODE || 'mock' }}
+      MM_LLM: ${{ vars.MM_LLM || 'auto' }}
+      VTPASS_API_KEY: ${{ secrets.VTPASS_API_KEY }}
+      VTPASS_SECRET_KEY: ${{ secrets.VTPASS_SECRET_KEY }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_OWNER_ID: ${{ secrets.TELEGRAM_OWNER_ID }}
+      TELEGRAM_MEMBER_IDS: ${{ secrets.TELEGRAM_MEMBER_IDS }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Restore state from the state branch
+        run: |
+          if git ls-remote --exit-code --heads origin state >/dev/null; then
+            git fetch --depth=1 origin state
+            git worktree add --detach ../statewt FETCH_HEAD
+          else
+            git worktree add --detach ../statewt HEAD
+            git -C ../statewt switch --orphan state-new
+          fi
+          mkdir -p state
+          if [ -d ../statewt/state ]; then cp -a ../statewt/state/. state/; fi
+
+      - name: Run MeterMinder
+        run: python -m meterminder run
+
+      - name: Save state to the state branch
+        if: always()
+        run: |
+          rm -rf ../statewt/state
+          cp -a state ../statewt/state
+          cd ../statewt
+          git add -A state
+          if git diff --cached --quiet; then echo "no state change"; exit 0; fi
+          git -c user.name="MeterMinder" -c user.email="meterminder@users.noreply.github.com" \
+            commit -q -m "State after run ${GITHUB_RUN_ID}"
+          git push -q origin HEAD:refs/heads/state
