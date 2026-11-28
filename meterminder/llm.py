@@ -73,11 +73,15 @@ def _post_json(url: str, headers: dict[str, str], body: dict[str, Any], timeout:
     request = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", **headers}, method="POST")
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            return json.loads(response.read())
+            status, ctype, raw = response.status, response.headers.get("Content-Type", ""), response.read()
     except urllib.error.HTTPError as exc:
         raise LLMError(f"HTTP {exc.code}: {exc.read()[:200]!r}") from None
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise LLMError(str(exc)) from None
+    try:
+        return json.loads(raw)
+    except ValueError:
+        raise LLMError(f"HTTP {status} {ctype or 'no content type'}, body not JSON: {raw[:160]!r}") from None
 
 
 class GitHubModels:
