@@ -1,5 +1,5 @@
 {
- "telegram_offset": 32198001,
+ "telegram_offset": 32198003,
  "processed_files": [],
  "queued_messages": [],
  "facts": [
@@ -34,14 +34,55 @@
    "confidence": 1.0,
    "sender_id": 7130680780,
    "ts": "2026-11-28T14:57:39.416194+00:00"
+  },
+  {
+   "id": "f3",
+   "source": "telegram",
+   "sender_role": "owner",
+   "kind": "notice",
+   "summary": "The sender role: owner is just stating a greeting.",
+   "units_kwh": null,
+   "instruction": "none",
+   "amount_ngn": null,
+   "supply_hours_per_day": null,
+   "suspicious": false,
+   "suspicion_reason": "",
+   "confidence": 1.0,
+   "sender_id": 7130680780,
+   "ts": "2026-11-28T18:31:33.123002+00:00"
+  },
+  {
+   "id": "f4",
+   "source": "telegram",
+   "sender_role": "owner",
+   "kind": "notice",
+   "summary": "Owner is running low on electricity units",
+   "units_kwh": 0.01,
+   "instruction": "buy",
+   "amount_ngn": 4500,
+   "supply_hours_per_day": null,
+   "suspicious": false,
+   "suspicion_reason": "",
+   "confidence": 1.0,
+   "sender_id": 7130680780,
+   "ts": "2026-11-28T18:31:33.123002+00:00"
   }
  ],
- "pending_approval": null,
+ "pending_approval": {
+  "id": "c151be00",
+  "amount_ngn": 4500,
+  "reason": "Owner is running low on electricity units",
+  "status": "pending",
+  "expires_at": "2026-11-28T20:31:33.123002+00:00",
+  "facts_used": [
+   "f4"
+  ]
+ },
  "alerts_sent": [],
- "fact_counter": 2,
+ "fact_counter": 4,
  "meter": {
-  "units_kwh": 52.194,
-  "updated_at": "2026-11-28T15:01:30Z",
+  "units_kwh": 51.144,
+  "updated_at": "2026-11-28T18:31:33Z",
   "band": "B",
   "load_kw": 0.4,
   "supply_hours_per_day": 18.0,
