@@ -299,6 +299,8 @@ def validate_plan(raw: Any, known_fact_ids: set[str]) -> dict[str, Any]:
     if action not in ("buy", "hold", "ask"):
         raise SchemaError(f"bad action {action!r}")
     amount = raw.get("amount_ngn", 0)
+    if amount is None and action != "buy":
+        amount = 0  # a hold or ask spends nothing; a missing amount there is harmless
     if isinstance(amount, bool) or not isinstance(amount, (int, float)) or amount != int(amount) or amount < 0:
         raise SchemaError("amount_ngn must be a whole number")
     conflicts = raw.get("conflicts", []) or []
