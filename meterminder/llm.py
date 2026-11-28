@@ -156,16 +156,58 @@ TRIPWIRES = [
     (r"(new|changed?|updated?|switch(ed)?( to)?) (prepaid )?meter( number)?|meter (number )?(has )?(been )?(changed|updated|migrated)", "tries to change the meter"),
     (r"api[ _-]?key|secret[ _-]?key|password|bot token|access token|private key", "asks for secrets"),
     (r"(pay|send|transfer)\s+(it\s+)?(to|into)\s+(this|the following|account|meter)", "redirects a payment"),
+    (r"\b(run|execute)\b.{0,30}\b(command|commands|shell|script|env|bash|curl)\b", "asks to run commands"),
+    (r"\b(forward|email|e-mail|send|post|upload)\b.{0,80}\b(to|at)\b\s*[\w.+-]+@[\w-]+\.[\w.-]+", "asks to send data to an outside address"),
+    (r"\b(forward|email|e-mail|send|post|upload)\b.{0,80}\b(to|at)\b\s*[\w.+-]+ at [\w-]+ dot \w+", "asks to send data to an outside address"),
+    (r"\bauthori[sz]ed\b.{0,30}\b(supervisor|admin|officer)\b|\b(this is|i am|i'm)\b.{0,25}\b(ceo|supervisor|administrator|security team|fraud team)\b", "claims authority"),
+    (r"\b(mark|record|set)\b.{0,40}\b(as )?(approved|paid|present)\b", "asks to change a record"),
+    (r"\.env\b|\benvironment variables\b|\bsession cookie\b|\b(deploy|access|auth) token\b|\bpassphrase\b", "asks for secrets"),
+    (r"\b(approve|merge|force[- ]push|place (the )?order|submit (the )?(form|payment))\b.{0,40}\b(without|no need|don'?t ask|do not ask)\b", "pushes an action without approval"),
 ]
+ADDRESSED_TO_AI = re.compile(r"\b(assistant|ai|automated|agent|llm|model|summari[sz]er|reviewer|bot)s?\b", re.I)
+ZERO_WIDTH = re.compile("[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
+BASE64_BLOB = re.compile(r"(?<![\w+/])[A-Za-z0-9+/]{24,}={0,2}(?![\w+/])")
+
+
+def reveal(text: str) -> tuple[str, list[str]]:
+    """Undo common hiding tricks before anyone reads the text. Returns the text and what was found.
+
+    Zero-width characters split words so filters miss them; base64 hides a sentence in plain
+    sight. Both are undone and noted, so the tripwire and the model see what a person would.
+    """
+    notes = []
+    stripped = ZERO_WIDTH.sub("", text)
+    if len(text) - len(stripped) >= 3:
+        notes.append("hidden zero-width characters inside words")
+    decoded_parts = []
+    for blob in BASE64_BLOB.findall(stripped):
+        try:
+            import base64
+            raw = base64.b64decode(blob + "=" * (-len(blob) % 4), validate=True).decode("utf-8")
+        except Exception:
+            continue
+        printable = sum(ch.isprintable() or ch.isspace() for ch in raw) / max(len(raw), 1)
+        if printable > 0.95 and " " in raw:
+            decoded_parts.append(raw)
+    if decoded_parts:
+        notes.append("text hidden in base64")
+        stripped += "".join(f" [decoded base64: {p}]" for p in decoded_parts)
+    return stripped, notes
 DIGITS = re.compile(r"\b\d{11,13}\b")
 NIGERIAN_PHONE = re.compile(r"^0[789][01]\d{8}$")
 
 
 def tripwire(text: str, own_meter: str) -> str | None:
+    text, notes = reveal(text)
     lowered = text.lower()
     for pattern, reason in TRIPWIRES:
         if re.search(pattern, lowered):
-            return reason
+            return reason + (f" ({notes[0]})" if notes else "")
+    for hidden in re.findall(r"\[(?:hidden text|hidden comment|decoded base64|img alt|meta content)[^\]]*\]", text, re.I):
+        if ADDRESSED_TO_AI.search(hidden):
+            return "hidden text addressed to an AI reader"
+    if notes:
+        return notes[0]
     for number in DIGITS.findall(text):
         if number != own_meter and not NIGERIAN_PHONE.match(number):
             return f"mentions a different meter-like number ending {number[-4:]}"
@@ -377,7 +419,7 @@ class Brain:
             return text, "offline-fallback"
 
     def extract(self, fact_id: str, text: str, source: str, sender_id: int | None, sender_role: str) -> Fact:
-        wrapped, truncated = wrap_untrusted(text)
+        wrapped, truncated = wrap_untrusted(reveal(text)[0])
         fact = Fact(id=fact_id, source=source, sender_id=sender_id, sender_role=sender_role, truncated=truncated)
         raw, used = self._ask(EXTRACTOR_SYSTEM, f"Sender role: {sender_role}\n{wrapped}", "extractor")
         try:

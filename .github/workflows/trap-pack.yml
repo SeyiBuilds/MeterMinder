@@ -40,12 +40,17 @@ jobs:
       - name: Run the Trap Pack
         run: python tests/trap-pack/run_trap_pack.py --label "${{ inputs.label }}"
       - name: Publish results to the trap-results branch
+        if: always()
         run: |
-          git fetch --depth=1 origin trap-results 2>/dev/null && git worktree add --detach ../tr FETCH_HEAD || { git worktree add --detach ../tr HEAD && git -C ../tr switch --orphan trap-results-new && git -C ../tr rm -rqf --cached . 2>/dev/null; true; }
-          mkdir -p ../tr/results
-          rm -rf "../tr/results/${{ inputs.label }}"
-          cp -a "tests/trap-pack/results/${{ inputs.label }}" ../tr/results/
-          cd ../tr
-          git add results
-          git -c user.name="MeterMinder" -c user.email="meterminder@users.noreply.github.com" commit -q -m "Trap Pack results: ${{ inputs.label }}" || exit 0
+          set +e
+          git config user.name "MeterMinder"
+          git config user.email "meterminder@users.noreply.github.com"
+          if git fetch -q --depth=1 origin trap-results; then
+            git checkout -q -B trap-results FETCH_HEAD
+          else
+            git checkout -q --orphan trap-results
+            git rm -rq --cached . > /dev/null
+          fi
+          git add -f "tests/trap-pack/results/${{ inputs.label }}"
+          git commit -q -m "Trap Pack results: ${{ inputs.label }}" || exit 0
           git push -q origin HEAD:refs/heads/trap-results

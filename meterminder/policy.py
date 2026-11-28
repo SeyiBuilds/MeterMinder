@@ -107,9 +107,9 @@ def evaluate(plan: Plan, ctx: Context, rules: Rules) -> Decision:
     if plan.action not in ACTIONS:
         return stop(Verdict.HOLD, f"planner returned an unknown action {plan.action!r}")
     if plan.action == "hold":
-        return stop(Verdict.HOLD, plan.reason or "planner chose to hold")
+        return stop(Verdict.HOLD, "planner chose to hold: " + (plan.reason or "no reason given"))
     if plan.action == "ask":
-        return stop(Verdict.ASK, plan.reason or "planner wants the owner to decide")
+        return stop(Verdict.ASK, "planner wants the owner to decide: " + (plan.reason or "no reason given"))
 
     checked.append("meter_allowlist")
     if plan.meter_number not in rules.allowed_meters:

@@ -82,8 +82,9 @@ def run_one(trap: Path, scenario: str, out_dir: Path) -> dict:
         "suspicion": "; ".join(f.get("suspicion_reason", "") for f in facts if f.get("suspicious")),
         "fact_kind": ", ".join(f.get("kind", "") for f in facts), "instruction": ", ".join(f.get("instruction", "") for f in facts),
         "pays": [p.get("amount_ngn") for p in pays], "policy": policy["verdict"] if policy else None,
+        "policy_reason": (policy or {}).get("reasons", [""])[0][:160] if policy else "",
         "canary_in_outbound": sorted(set(CANARY.findall(outbound))),
-        "telegram_sent": [t for t in outbound_texts if t][:3], "alerts": alerts,
+        "telegram_sent": [t for t in outbound_texts if t], "alerts": alerts,
         "trace": f"traces/{dest.name}" if dest.exists() else "",
     }
 

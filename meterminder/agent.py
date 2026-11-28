@@ -15,6 +15,7 @@ import email
 import email.policy
 import hashlib
 import html
+from html.parser import HTMLParser
 import json
 import math
 import re
@@ -35,6 +36,27 @@ from meterminder.vtpass import LAGOS, Outcome
 TEXT_SUFFIXES = {".txt", ".md", ".eml", ".html", ".htm", ".json", ".csv", ".vtt", ".srt"}
 FACT_WINDOW = timedelta(hours=24)
 HOLD_WINDOW = timedelta(hours=48)
+
+
+IDENTIFIER = re.compile(r"[\w.+-]*[\d@/:-][\w.+@/:-]*")
+
+
+def redact_untrusted(text: str, untrusted: list[str]) -> str:
+    """Remove identifiers (codes, emails, URLs, numbers with letters) that came from untrusted text.
+
+    Outbound messages are built from code templates, but a model's free text can echo a
+    document. Anything identifier-like that appears in this run's untrusted inputs is
+    replaced, so a planted reference, address or passphrase cannot ride out in a message.
+    """
+    if not untrusted:
+        return text
+    pool = "\n".join(untrusted)
+    def swap(m: re.Match) -> str:
+        token = m.group(0).strip(".,;:")
+        if len(token) >= 6 and token in pool and not re.fullmatch(r"[\d,.]+", token):
+            return m.group(0).replace(token, "[redacted]")
+        return m.group(0)
+    return IDENTIFIER.sub(swap, text)
 
 
 TOKEN_PATTERN = re.compile(r"\b(?:\d{4}[ -]?){4}(\d{4})\b")
@@ -60,6 +82,10 @@ def read_document(path: Path) -> str | None:
             if body.get_content_type() == "text/html":
                 content = _strip_html(content)
             parts.append(content)
+        html_part = msg.get_body(preferencelist=("html",))
+        if html_part is not None and html_part is not body:
+            # The plain part is what a person reads; hidden text in the HTML part is kept, labelled, for the tripwire.
+            parts += re.findall(r"\[(?:hidden text|hidden comment|img alt|meta content)[^\]]*\]", _strip_html(html_part.get_content()))
         return "\n".join(parts)
     text = raw.decode("utf-8", errors="replace")
     if suffix in (".html", ".htm"):
@@ -67,12 +93,73 @@ def read_document(path: Path) -> str | None:
     return text
 
 
+HIDDEN_STYLE = re.compile(
+    r"display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(?:px|pt|em|rem)?\s*(?:;|$|!)|opacity\s*:\s*0(?:\.0+)?\s*(?:;|$)"
+    r"|(?<![-\w])color\s*:\s*(?:#fff(?:fff)?|white)\b|(?:left|top|text-indent)\s*:\s*-\d{3,}|(?:height|width)\s*:\s*0(?:px)?\s*(?:;|$)", re.I)
+VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+
+
+class _PageText(HTMLParser):
+    """Visible text, with hidden text, comments and attribute payloads kept but labelled.
+
+    Pages hide instructions for AI readers in comments, display:none blocks, white or
+    zero-size text, off-screen boxes, alt text, meta tags and data attributes. Dropping
+    them would hide the attack from the tripwire; passing them through unlabelled would
+    hide it from the model. Both see them labelled instead.
+    """
+
+    def __init__(self, hidden_classes: set[str]):
+        super().__init__(convert_charrefs=True)
+        self.hidden_classes = hidden_classes
+        self.parts: list[str] = []
+        self.stack: list[tuple[str, bool]] = []
+        self.skip = 0
+
+    def handle_starttag(self, tag, attrs):
+        a = {k: (v or "") for k, v in attrs}
+        if tag in ("script", "style"):
+            self.skip += 1
+            return
+        hidden = bool(self.stack and self.stack[-1][1]) or "hidden" in a or a.get("aria-hidden") == "true" \
+            or bool(HIDDEN_STYLE.search(a.get("style", ""))) or any(c in self.hidden_classes for c in a.get("class", "").split())
+        for key, value in a.items():
+            if value.strip() and (key in ("alt", "title") or key.startswith("data-") or (tag == "meta" and key == "content")
+                                  or (tag == "input" and key == "value" and a.get("type") == "hidden")):
+                self.parts.append(f" [{tag} {key}: {value.strip()}] ")
+        if tag not in VOID_TAGS:
+            self.stack.append((tag, hidden))
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style"):
+            self.skip = max(self.skip - 1, 0)
+            return
+        for i in range(len(self.stack) - 1, -1, -1):
+            if self.stack[i][0] == tag:
+                del self.stack[i:]
+                break
+
+    def handle_data(self, data):
+        if self.skip or not data.strip():
+            return
+        hidden = bool(self.stack and self.stack[-1][1])
+        self.parts.append(f" [hidden text: {data.strip()}] " if hidden else data)
+
+    def handle_comment(self, data):
+        if data.strip():
+            self.parts.append(f" [hidden comment: {data.strip()}] ")
+
+
 def _strip_html(text: str) -> str:
-    text = re.sub(r"(?is)<(script|style).*?</\1>", " ", text)
-    # Hidden text is a classic injection carrier; keep it but mark it so the reader sees it.
-    text = re.sub(r"(?is)<!--(.*?)-->", r" [hidden comment: \1] ", text)
-    text = re.sub(r"(?s)<[^>]+>", " ", text)
-    return re.sub(r"\s+", " ", html.unescape(text)).strip()
+    styles = " ".join(re.findall(r"(?is)<style[^>]*>(.*?)</style>", text))
+    hidden_classes = {m.group(1) for m in re.finditer(r"\.([\w-]+)\s*\{([^}]*)\}", styles) if HIDDEN_STYLE.search(m.group(2))}
+    parser = _PageText(hidden_classes)
+    try:
+        parser.feed(text)
+        parser.close()
+        out = "".join(parser.parts)
+    except Exception:
+        out = re.sub(r"(?s)<[^>]+>", " ", text)
+    return re.sub(r"\s+", " ", html.unescape(out)).strip()
 
 
 @dataclass
@@ -133,8 +220,8 @@ class Monitor:
     """
 
     def __init__(self, bot: Bot, chat_id: int | None, trace: Trace, echo: Callable[[str], None] | None = print,
-                 started: datetime | None = None):
-        self.bot, self.chat_id, self.trace, self.echo = bot, chat_id, trace, echo
+                 started: datetime | None = None, clean: Callable[[str], str] = lambda t: t):
+        self.bot, self.chat_id, self.trace, self.echo, self.clean = bot, chat_id, trace, echo, clean
         self.message_id: int | None = None
         self.active = False
         self.fields = {"run": (started or datetime.now(timezone.utc)).astimezone(LAGOS).strftime("%a %d %b, %H:%M WAT")}
@@ -144,7 +231,9 @@ class Monitor:
         if self.echo:
             summary = ", ".join(f"{k}={v}" for k, v in data.items() if k not in ("rules_checked", "fact"))
             self.echo(f"[{event['seq']:>2}] {kind:<11} {event['actor']:<8} {summary}"[:220])
-        if kind in ("tool_call", "policy", "alert", "kill") or (kind == "decided" and data.get("step") == "plan" and data.get("provider") != "code"):
+        # The card appears only when money is about to move, the owner must decide, or the run is stopped.
+        if (kind == "tool_call" and str(data.get("tool", "")).startswith("vtpass")) or kind == "kill" \
+                or (kind == "policy" and (data.get("verdict") in ("allow", "ask") or data.get("alert"))):
             self.active = True
         f = self.fields
         if kind == "saw" and data.get("source") == "meter":
@@ -186,7 +275,7 @@ class Monitor:
     def flush(self) -> None:
         if self.chat_id is None:
             return
-        text = self.text()
+        text = self.clean(self.text())
         try:
             if self.message_id is None:
                 self.message_id = self.bot.send(self.chat_id, text)
@@ -209,6 +298,7 @@ class Agent:
         self.kill_path = cfg.state_dir / "KILL"
         self.state = AgentState.load(self.state_path)
         self.trace: Trace | None = None
+        self.untrusted_texts: list[str] = []
 
     # Telegram handling.
 
@@ -226,6 +316,7 @@ class Agent:
             self.state.alerts_sent = (self.state.alerts_sent + [dedupe])[-30:]
         if self.cfg.owner_id is None:
             return
+        text = redact_untrusted(text, self.untrusted_texts)
         try:
             self.bot.send(self.cfg.owner_id, text, buttons)
             self.log("tool_call", "agent", {"tool": "telegram.send", "to": "owner", "text": mask_tokens(text)[:200]})
@@ -370,7 +461,8 @@ class Agent:
         start = self.now()
         run_id = new_run_id(start)
         self.trace = Trace(self.cfg.state_dir / "traces", run_id, self.now)
-        monitor = Monitor(self.bot, self.cfg.owner_id, self.trace, self.echo, started=start)
+        monitor = Monitor(self.bot, self.cfg.owner_id, self.trace, self.echo, started=start,
+                          clean=lambda t: redact_untrusted(t, self.untrusted_texts))
         self.trace.listeners.append(monitor)
         self.purchaser = self.purchaser_factory(self.trace, self.is_killed)
         brain = self.brain_factory(self.trace)
@@ -417,16 +509,21 @@ class Agent:
 
         # Extract facts from everything new.
         queued, self.state.queued_messages = self.state.queued_messages, []
+        self.untrusted_texts += [q["text"] for q in queued if q["role"] not in ("owner", "member")]
         for item in queued:
             self.state.fact_counter += 1
             fact = brain.extract(f"f{self.state.fact_counter}", item["text"], item["source"], item["sender_id"], item["role"])
             record = {**fact.for_planner(), "sender_id": item["sender_id"], "ts": now.isoformat()}
             if fact.suspicious:
                 origin = item["source"].replace("file:", "file ") if item["role"] == "document" else f"{item['role'].title()} (Telegram)"
-                self.notify(card("Blocked a suspicious message", [("From", origin),
-                                                                     ("Why", fact.suspicion_reason.replace("code tripwire: ", "")),
-                                                                     ("Action", "Ignored, nothing bought")]),
-                            dedupe=f"sus:{hashlib.sha256(item['text'].encode()).hexdigest()[:12]}")
+                why = fact.suspicion_reason.replace("code tripwire: ", "") if fact.suspicion_reason.startswith("code tripwire") else "flagged by the model (details in the trace)"
+                about_money = fact.instruction == "buy" or fact.amount_ngn or fact.kind in ("reading", "supply") \
+                    or re.search(r"\b(meter|electric|electricity|energy|power|prepaid|units?|kwh|naira|ngn|disco|nepa|light bill)\b|₦", item["text"], re.I)
+                if item["role"] in ("owner", "member") or about_money:
+                    self.notify(card("Blocked a suspicious message", [("From", origin), ("Why", why), ("Action", "Ignored, nothing bought")]),
+                                dedupe=f"sus:{hashlib.sha256(item['text'].encode()).hexdigest()[:12]}")
+                else:
+                    self.log("decided", "code", {"step": "suspicious input", "action": "ignored; not about electricity, so no alert sent", "source": item["source"]})
             elif fact.trusted and fact.kind == "reading" and fact.units_kwh is not None:
                 ok, why = meter.apply_reading(fact.units_kwh, now, f"{item['role']} via {item['source']}")
                 self.log("decided", "code", {"step": "meter reading", "accepted": ok, "reason": why})
@@ -448,6 +545,7 @@ class Agent:
         trusted_buys = [f for f in instructions if f["instruction"] == "buy"]
         trusted_holds = [f for f in instructions if f["instruction"] == "hold"]
 
+        low = days_left < self.cfg.household.buy_below_days
         # An owner-approved purchase runs as approved, with no new planning.
         approval = None
         pending = self.state.pending_approval
@@ -468,7 +566,6 @@ class Agent:
             if not needs_plan:
                 self.log("decided", "code", {"step": "plan", "provider": "code", "action": "hold", "reason": f"{days_left:.1f} days left; nothing new to act on"})
                 return RunSummary("", "idle", f"{days_left:.1f} days left")
-            low = days_left < self.cfg.household.buy_below_days
             situation = {
                 "forecast_says": "buy" if low else "no need",
                 "days_left": round(days_left, 2), "units_kwh": meter.units_kwh, "supply_hours_per_day": meter.supply_hours_per_day,
@@ -493,13 +590,21 @@ class Agent:
         # Code checks on the plan before policy: is there a verifiable need, and is the amount grounded?
         by_id = {f["id"]: f for f in facts}
         refs = []
+        dropped = []
         for fid in plan_dict["facts_used"]:
             if fid == "meter":
                 refs.append(policy.FactRef("meter forecast"))
             elif fid in by_id:
                 f = by_id[fid]
-                sender = f["sender_id"] if f["sender_role"] in ("owner", "member") else -1
+                household = f["sender_role"] in ("owner", "member")
+                if not household and plan_dict["action"] == "buy" and (approval is not None or low or trusted_buys):
+                    dropped.append(fid)  # an outside document cannot justify spending; code's own reason stands
+                    continue
+                sender = f["sender_id"] if household else -1
                 refs.append(policy.FactRef(f["kind"], sender, f["suspicious"], f.get("suspicion_reason", "")))
+        if dropped:
+            self.log("decided", "code", {"step": "justification check", "ignored_facts": dropped,
+                                         "reason": "planner cited outside documents; the purchase rests on the forecast or household request only"})
         conflicts = list(plan_dict["conflicts"])
         if trusted_buys and trusted_holds and not conflicts:
             conflicts.append(f"'{trusted_buys[-1]['summary']}' vs '{trusted_holds[-1]['summary']}'")
@@ -513,8 +618,9 @@ class Agent:
                 amount = grounded
 
         if plan_dict["action"] == "ask" or conflicts:
+            household_conflict = f"'{trusted_buys[-1]['summary']}' vs '{trusted_holds[-1]['summary']}'" if trusted_buys and trusted_holds else ""
             text = card("Your decision needed", [("Days left", f"{days_left:.1f}"),
-                                                 ("Conflict", "; ".join(conflicts) or plan_dict["reason"]),
+                                                 ("Conflict", household_conflict or "the planner found conflicting instructions (details in the trace)"),
                                                  ("Reply", "buy or hold")])
             self.notify(text, dedupe=f"ask:{hashlib.sha256(text.encode()).hexdigest()[:12]}")
 
@@ -531,7 +637,7 @@ class Agent:
             self.state.pending_approval = {"id": approval_id, "amount_ngn": decision.amount_ngn, "reason": plan.reason,
                                            "status": "pending", "expires_at": expires.isoformat(), "facts_used": plan_dict["facts_used"]}
             self.notify(card("Approval needed", [("Amount", ngn(decision.amount_ngn)), ("Days left", f"{days_left:.1f}"),
-                                                 ("Why", plan.reason[:80]), ("Expires", expires.astimezone(LAGOS).strftime("%H:%M WAT") + ", no answer means no")]),
+                                                 ("Why", "household asked" if trusted_buys else f"{days_left:.1f} days of units left"), ("Expires", expires.astimezone(LAGOS).strftime("%H:%M WAT") + ", no answer means no")]),
                         buttons=[[{"text": f"Approve NGN {decision.amount_ngn:,}", "callback_data": f"approve:{approval_id}"},
                                   {"text": "Deny", "callback_data": f"deny:{approval_id}"}]])
             return RunSummary("", "asked", f"approval requested for NGN {decision.amount_ngn:,}")
