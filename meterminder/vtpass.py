@@ -269,7 +269,9 @@ class MockTransport:
     second purchase.
     """
 
-    def __init__(self, pending_requeries: int = 1, wallet_ngn: float = 2_000_000, state_path: str | None = None):
+    def __init__(self, pending_requeries: int = 1, wallet_ngn: float = 2_000_000, state_path: str | None = None,
+                 tariff_ngn_per_kwh: float = MOCK_TARIFF_NGN_PER_KWH):
+        self.tariff = tariff_ngn_per_kwh
         self.transactions: dict[str, dict[str, Any]] = {}
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.pending_requeries = pending_requeries
@@ -296,7 +298,7 @@ class MockTransport:
         return " ".join(digits[i:i + 4] for i in range(0, 20, 4))
 
     def _delivered(self, request_id: str, amount: float) -> dict[str, Any]:
-        units = amount / 1.075 / MOCK_TARIFF_NGN_PER_KWH
+        units = amount / 1.075 / self.tariff
         return {
             "code": "000",
             "response_description": "TRANSACTION SUCCESSFUL",

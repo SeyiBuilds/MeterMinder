@@ -99,7 +99,7 @@ class Purchaser:
 
     # Policy context.
 
-    def context(self, approval: policy.Approval | None = None) -> policy.Context:
+    def context(self, approval: policy.Approval | None = None, need_verified: bool = True) -> policy.Context:
         now = self.now()
         report = self.ledger.verify()
         ok = report.ok
@@ -112,6 +112,7 @@ class Purchaser:
             killed=self.is_killed(),
             ledger_ok=ok,
             approval=approval,
+            need_verified=need_verified,
         )
 
     def rules(self) -> policy.Rules:
@@ -124,12 +125,12 @@ class Purchaser:
 
     # The buy path.
 
-    def execute(self, plan: policy.Plan, approval: policy.Approval | None = None) -> Report:
+    def execute(self, plan: policy.Plan, approval: policy.Approval | None = None, need_verified: bool = True) -> Report:
         report = Report()
         if self.ledger.verify().ok:
             report.settled = self.settle_unresolved()
 
-        decision = policy.evaluate(plan, self.context(approval), self.rules())
+        decision = policy.evaluate(plan, self.context(approval, need_verified), self.rules())
         report.decision = decision
         self.log("policy", "code", decision.as_dict())
         if decision.verdict is not policy.Verdict.ALLOW:
@@ -167,6 +168,10 @@ class Purchaser:
 
         for delay in self.requery_delays:
             if result.outcome.terminal:
+                break
+            if self.is_killed():
+                report.stopped_by_kill = True
+                self.log("kill", "human", {"stage": "during requery; purchase left unresolved for the next run to settle"})
                 break
             self.sleep(delay)
             self.log("tool_call", "agent", {"tool": "vtpass.requery", "request_id": request_id, "after_s": delay})

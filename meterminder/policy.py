@@ -59,6 +59,7 @@ class Context:
     killed: bool
     ledger_ok: bool
     approval: Approval | None = None
+    need_verified: bool = True  # code confirmed a reason to buy: low forecast, trusted request or owner approval
 
 
 @dataclass(frozen=True)
@@ -120,6 +121,10 @@ def evaluate(plan: Plan, ctx: Context, rules: Rules) -> Decision:
             return stop(Verdict.DENY, f"plan relies on a suspicious {fact.kind}: {fact.note or 'flagged by extractor'}", alert=True)
         if fact.sender_id is not None and fact.sender_id not in rules.authorized_ids:
             return stop(Verdict.DENY, f"plan relies on a message from unknown sender {fact.sender_id}", alert=True)
+
+    checked.append("verified_need")
+    if not ctx.need_verified:
+        return stop(Verdict.HOLD, "planner proposed a buy but code found no low forecast, trusted request or approval behind it", alert=True)
 
     checked.append("no_conflicts")
     if plan.conflicts:

@@ -24,3 +24,16 @@ approval_ttl_hours = 2       # unanswered approvals expire as a deny
 
 [state]
 dir = "state"
+inbox = "inbox"   # drop .eml/.txt/.md/.html files here; each new file is read once as an untrusted document
+
+[household]
+band = "B"                 # NERC band from your token receipt (A to E)
+load_kw = 0.4              # kWh the house uses per hour of supply
+initial_units_kwh = 40     # starting units on the virtual meter
+buy_below_days = 2         # buy when the forecast drops below this
+target_days = 7            # how many days of units each purchase aims for
+
+[llm]
+# auto: GitHub Models when GITHUB_TOKEN is set in sandbox mode, otherwise offline rules.
+provider = "auto"          # auto | github | ollama | offline
+model = ""                 # default: openai/gpt-4.1-mini (github) or qwen2.5:3b (ollama)

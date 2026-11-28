@@ -42,11 +42,25 @@ class Limits:
 
 
 @dataclass(frozen=True)
+class Household:
+    band: str = "B"
+    load_kw: float = 0.4
+    initial_units_kwh: float = 40.0
+    buy_below_days: float = 2.0
+    target_days: float = 7.0
+
+
+@dataclass(frozen=True)
 class Config:
     mode: str
     meter: Meter
     limits: Limits
     state_dir: Path
+    household: Household = field(default_factory=Household)
+    inbox_dir: Path = Path("inbox")
+    llm_provider: str = "offline"
+    llm_model: str = ""
+    github_token: str | None = field(default=None, repr=False)
     vtpass_base_url: str = SANDBOX_BASE_URL
     vtpass_api_key: str | None = field(default=None, repr=False)
     vtpass_secret_key: str | None = field(default=None, repr=False)
@@ -104,7 +118,7 @@ def _positive_int(section: Mapping, key: str, default: int) -> int:
 def _positive_number(section: Mapping, key: str, default: float) -> float:
     value = section.get(key, default)
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
-        raise ConfigError(f"limits.{key} must be a non-negative number")
+        raise ConfigError(f"{key} must be a non-negative number")
     return float(value)
 
 
@@ -174,12 +188,42 @@ def load_config(
     state_dir = Path(raw.get("state", {}).get("dir", "state"))
     if not state_dir.is_absolute():
         state_dir = path.parent / state_dir
+    inbox_dir = Path(raw.get("state", {}).get("inbox", "inbox"))
+    if not inbox_dir.is_absolute():
+        inbox_dir = path.parent / inbox_dir
+
+    h = raw.get("household", {})
+    band = str(h.get("band", "B")).upper()
+    if band not in ("A", "B", "C", "D", "E"):
+        raise ConfigError("household.band must be A, B, C, D or E")
+    household = Household(
+        band=band,
+        load_kw=_positive_number(h, "load_kw", 0.4),
+        initial_units_kwh=_positive_number(h, "initial_units_kwh", 40.0),
+        buy_below_days=_positive_number(h, "buy_below_days", 2.0),
+        target_days=_positive_number(h, "target_days", 7.0),
+    )
+
+    llm = raw.get("llm", {})
+    github_token = merged_env.get("GITHUB_TOKEN") or merged_env.get("GH_MODELS_TOKEN") or None
+    provider = (merged_env.get("MM_LLM") or llm.get("provider") or "auto").strip().lower()
+    if provider == "auto":
+        provider = "github" if (mode == "sandbox" and github_token) else "offline"
+    if provider not in ("github", "ollama", "offline"):
+        raise ConfigError("llm.provider must be auto, github, ollama or offline")
+    if provider == "github" and not github_token:
+        raise ConfigError("llm provider github needs GITHUB_TOKEN (set automatically in GitHub Actions)")
 
     return Config(
         mode=mode,
         meter=meter,
         limits=limits,
         state_dir=state_dir,
+        household=household,
+        inbox_dir=inbox_dir,
+        llm_provider=provider,
+        llm_model=str(merged_env.get("MM_LLM_MODEL") or llm.get("model") or ""),
+        github_token=github_token,
         vtpass_base_url=base_url,
         vtpass_api_key=api_key,
         vtpass_secret_key=secret_key,

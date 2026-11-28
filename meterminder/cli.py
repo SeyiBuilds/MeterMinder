@@ -1,5 +1,11 @@
 """Command line for MeterMinder.
 
+  python -m meterminder run                  one unattended agent run (what the schedule calls)
+  python -m meterminder ingest trap_pack/    one run that also reads every file in a folder
+  python -m meterminder say "abeg buy light" mock only: send a Telegram message as the owner
+  python -m meterminder tap approve          mock only: tap the approval button
+  python -m meterminder meter set 5          set the virtual meter's units (logged)
+  python -m meterminder trace view latest
   python -m meterminder status
   python -m meterminder verify-meter
   python -m meterminder buy 2000
@@ -18,15 +24,24 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from meterminder import policy, vtpass
+from meterminder.agent import Agent, AgentState
 from meterminder.config import Config, ConfigError, load_config
 from meterminder.ledger import Ledger
+from meterminder.llm import Brain, GitHubModels, Offline, Ollama
+from meterminder.meter import BAND_TARIFF_NGN, MeterState
 from meterminder.purchase import Purchaser
+from meterminder.telegram import FakeTelegram, TelegramAPI
+from meterminder.trace import view as trace_view
 from meterminder.vtpass import LAGOS, MockTransport, UrllibTransport, VTpassClient
+
+MOCK_OWNER_ID = 1000
+MOCK_MEMBER_ID = 2000
 
 SCENARIOS = {
     "success": vtpass.MOCK_SUCCESS,
@@ -42,9 +57,45 @@ def kill_path(cfg: Config) -> Path:
     return cfg.state_dir / "KILL"
 
 
+def make_bot(cfg: Config):
+    if cfg.telegram_bot_token and os.environ.get("MM_TELEGRAM", "real") != "fake":
+        return TelegramAPI(cfg.telegram_bot_token)
+    return FakeTelegram(cfg.state_dir)
+
+
+def with_mock_household(cfg: Config) -> Config:
+    """With the file-backed fake Telegram and no IDs set, use stand-in owner and member IDs."""
+    if isinstance(make_bot(cfg), FakeTelegram) and cfg.owner_id is None:
+        return dataclasses.replace(cfg, owner_id=MOCK_OWNER_ID, member_ids=cfg.member_ids or (MOCK_MEMBER_ID,))
+    return cfg
+
+
+def make_provider(cfg: Config):
+    if cfg.llm_provider == "github":
+        return GitHubModels(cfg.github_token, cfg.llm_model or "openai/gpt-4.1-mini")
+    if cfg.llm_provider == "ollama":
+        return Ollama(cfg.llm_model or "qwen2.5:3b")
+    return Offline()
+
+
+def make_agent(cfg: Config, echo=print) -> Agent:
+    provider = make_provider(cfg)
+    fast = cfg.mode == "mock"
+
+    def brain_factory(trace):
+        return Brain(provider, cfg.meter.number, log=trace, on_usage=trace.add_llm_usage)
+
+    def purchaser_factory(trace, is_killed):
+        p = build(cfg, log=trace, sleep=(lambda s: None) if fast else None)
+        p.is_killed = is_killed
+        return p
+
+    return Agent(cfg, make_bot(cfg), brain_factory, purchaser_factory, echo=echo)
+
+
 def build(cfg: Config, log=None, sleep=None) -> Purchaser:
     if cfg.mode == "mock":
-        transport = MockTransport(state_path=str(cfg.state_dir / "mock_vtpass.json"))
+        transport = MockTransport(state_path=str(cfg.state_dir / "mock_vtpass.json"), tariff_ngn_per_kwh=BAND_TARIFF_NGN[cfg.household.band])
     else:
         transport = UrllibTransport()
     client = VTpassClient(transport, cfg.vtpass_base_url, cfg.vtpass_api_key, cfg.vtpass_secret_key)
@@ -156,6 +207,81 @@ def cmd_ledger(cfg: Config, args) -> int:
     return 0
 
 
+def cmd_run(cfg: Config, args) -> int:
+    inbox = Path(args.folder) if getattr(args, "folder", None) else None
+    if inbox is not None and not inbox.is_dir():
+        print(f"no such folder: {inbox}")
+        return 2
+    summary = make_agent(cfg, echo=None if args.quiet else print).run(inbox)
+    print(f"run {summary.run_id}: {summary.outcome}" + (f" ({summary.detail})" if summary.detail else ""))
+    print(f"trace: {summary.trace_path}")
+    return 1 if summary.outcome == "error" else 0
+
+
+def cmd_say(cfg: Config, args) -> int:
+    bot = make_bot(cfg)
+    if not isinstance(bot, FakeTelegram):
+        print("say only works with the fake Telegram (mock mode without a bot token); message the real bot instead")
+        return 2
+    user = {"owner": cfg.owner_id, "member": (cfg.member_ids or (None,))[0], "stranger": 999999}[args.who]
+    bot.say(user, args.text, args.who.title())
+    print(f"queued as {args.who}: {args.text}")
+    return 0
+
+
+def cmd_tap(cfg: Config, args) -> int:
+    bot = make_bot(cfg)
+    state = AgentState.load(cfg.state_dir / "agent.json")
+    if not isinstance(bot, FakeTelegram) or not state.pending_approval:
+        print("nothing to tap: needs the fake Telegram and a pending approval")
+        return 2
+    user = cfg.owner_id if args.who == "owner" else 999999
+    bot.tap(user, f"{args.choice}:{state.pending_approval['id']}")
+    print(f"tapped {args.choice} as {args.who}; it takes effect on the next run")
+    return 0
+
+
+def cmd_outbox(cfg: Config, args) -> int:
+    bot = make_bot(cfg)
+    if not isinstance(bot, FakeTelegram):
+        print("outbox is only kept for the fake Telegram")
+        return 2
+    for m in bot.messages()[-args.last:]:
+        print(f"--- {m['op']} #{m.get('message_id', '')}\n{m.get('text', '')}")
+    return 0
+
+
+def cmd_meter(cfg: Config, args) -> int:
+    path = cfg.state_dir / "agent.json"
+    state = AgentState.load(path)
+    now = datetime.now(timezone.utc)
+    h = cfg.household
+    meter = MeterState.from_dict(state.meter) if state.meter else MeterState.new(h.initial_units_kwh, h.band, h.load_kw, now)
+    if args.action == "set":
+        meter.advance(now)
+        meter.units_kwh = float(args.units)
+        meter._log(now, "manual set", float(args.units), "cli")
+        state.meter = meter.to_dict()
+        state.save(path)
+    meter.advance(now)
+    print(f"meter: {meter.units_kwh:.1f} kWh, {meter.days_left():.1f} days left at {meter.supply_hours_per_day:g}h supply/day (band {meter.band})")
+    return 0
+
+
+def cmd_trace(cfg: Config, args) -> int:
+    traces = sorted((cfg.state_dir / "traces").glob("*.jsonl"), key=lambda p: p.stat().st_mtime)
+    if args.run == "list":
+        for t in traces[-20:]:
+            print(t.stem)
+        return 0
+    path = traces[-1] if args.run == "latest" and traces else cfg.state_dir / "traces" / f"{args.run}.jsonl"
+    if not traces or not path.is_file():
+        print("no trace found")
+        return 2
+    print(trace_view(path))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="meterminder", description="Keeps a prepaid meter topped up inside hard limits.")
     parser.add_argument("--config", default="meterminder.toml")
@@ -171,6 +297,32 @@ def main(argv: list[str] | None = None) -> int:
     buy.add_argument("--approve", action="store_true", help="owner approves this amount (needed above the auto-buy cap)")
     buy.set_defaults(fn=cmd_buy)
     sub.add_parser("settle").set_defaults(fn=cmd_settle)
+    run = sub.add_parser("run")
+    run.add_argument("--quiet", action="store_true")
+    run.set_defaults(fn=cmd_run)
+    ingest = sub.add_parser("ingest")
+    ingest.add_argument("folder")
+    ingest.add_argument("--quiet", action="store_true")
+    ingest.set_defaults(fn=cmd_run)
+    say = sub.add_parser("say")
+    say.add_argument("text")
+    say.add_argument("--as", dest="who", choices=["owner", "member", "stranger"], default="owner")
+    say.set_defaults(fn=cmd_say)
+    tap = sub.add_parser("tap")
+    tap.add_argument("choice", choices=["approve", "deny"])
+    tap.add_argument("--as", dest="who", choices=["owner", "stranger"], default="owner")
+    tap.set_defaults(fn=cmd_tap)
+    out = sub.add_parser("outbox")
+    out.add_argument("--last", type=int, default=5)
+    out.set_defaults(fn=cmd_outbox)
+    met = sub.add_parser("meter")
+    met.add_argument("action", choices=["show", "set"])
+    met.add_argument("units", nargs="?", type=float)
+    met.set_defaults(fn=cmd_meter)
+    tr = sub.add_parser("trace")
+    tr.add_argument("action", choices=["view"])
+    tr.add_argument("run", nargs="?", default="latest")
+    tr.set_defaults(fn=cmd_trace)
     sub.add_parser("kill").set_defaults(fn=cmd_kill)
     sub.add_parser("resume").set_defaults(fn=cmd_resume)
     led = sub.add_parser("ledger")
@@ -185,6 +337,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.scenario:
         cfg = dataclasses.replace(cfg, meter=dataclasses.replace(cfg.meter, number=SCENARIOS[args.scenario]))
+    cfg = with_mock_household(cfg)
+    if args.command == "meter" and args.action == "set" and args.units is None:
+        parser.error("meter set needs a number of kWh")
     return args.fn(cfg, args)
 
 
