@@ -33,7 +33,7 @@ from meterminder import policy, vtpass
 from meterminder.agent import Agent, AgentState
 from meterminder.config import Config, ConfigError, load_config
 from meterminder.ledger import Ledger
-from meterminder.llm import Brain, GitHubModels, Offline, Ollama
+from meterminder.llm import Brain, Offline, Ollama, OpenAICompatible
 from meterminder.meter import BAND_TARIFF_NGN, MeterState
 from meterminder.purchase import Purchaser
 from meterminder.telegram import FakeTelegram, TelegramAPI
@@ -71,10 +71,10 @@ def with_mock_household(cfg: Config) -> Config:
 
 
 def make_provider(cfg: Config):
-    if cfg.llm_provider == "github":
-        return GitHubModels(cfg.github_token, cfg.llm_model or "openai/gpt-4.1-mini")
+    if cfg.llm_provider == "openai":
+        return OpenAICompatible(cfg.llm_base_url, cfg.llm_api_key, cfg.llm_model or "gpt-4o-mini")
     if cfg.llm_provider == "ollama":
-        return Ollama(cfg.llm_model or "qwen2.5:3b")
+        return Ollama(cfg.llm_model or "qwen2.5:3b", os.environ.get("OLLAMA_HOST_URL", "http://localhost:11434"))
     return Offline()
 
 
@@ -212,9 +212,12 @@ def cmd_run(cfg: Config, args) -> int:
     if inbox is not None and not inbox.is_dir():
         print(f"no such folder: {inbox}")
         return 2
-    summary = make_agent(cfg, echo=None if args.quiet else print).run(inbox)
+    defer = getattr(args, "defer_llm", False) and cfg.llm_provider != "offline"
+    summary = make_agent(cfg, echo=None if args.quiet else print).run(inbox, defer_llm=defer)
     print(f"run {summary.run_id}: {summary.outcome}" + (f" ({summary.detail})" if summary.detail else ""))
     print(f"trace: {summary.trace_path}")
+    if summary.outcome == "needs_model":
+        return 75  # the workflow starts the model and runs again
     return 1 if summary.outcome == "error" else 0
 
 
@@ -333,6 +336,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("doctor", help="read-only setup check; spends nothing").set_defaults(fn=cmd_doctor)
     run = sub.add_parser("run")
     run.add_argument("--quiet", action="store_true")
+    run.add_argument("--defer-llm", action="store_true", help="exit 75 before any model call if this run needs the model")
     run.set_defaults(fn=cmd_run)
     ingest = sub.add_parser("ingest")
     ingest.add_argument("folder")

@@ -222,3 +222,13 @@ def test_read_document_html_keeps_hidden_comments(tmp_path):
     text = read_document(page)
     assert "Outage notice" in text and "hidden comment" in text and "x()" not in text
     assert read_document(tmp_path / "scan.pdf") is None
+
+
+def test_defer_skips_model_when_idle_and_defers_when_needed(world):
+    assert world.agent().run(defer_llm=True).outcome == "idle"  # nothing to think about, no model load
+    world.bot.say(OWNER, "NEPA took light since morning")
+    first = world.agent().run(defer_llm=True)
+    assert first.outcome == "needs_model"
+    assert not any(e["kind"] == "decided" and e["data"].get("step") == "extract" for e in world.events(first))
+    second = world.agent().run()  # the queued message survives into the run with the model
+    assert any(e["kind"] == "decided" and e["data"].get("step") == "extract" for e in world.events(second))

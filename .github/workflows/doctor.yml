@@ -6,7 +6,6 @@ on:
 
 permissions:
   contents: read
-  models: read
 
 jobs:
   doctor:
@@ -14,26 +13,31 @@ jobs:
     timeout-minutes: 5
     env:
       MM_MODE: ${{ vars.MM_MODE || 'mock' }}
-      MM_LLM: ${{ vars.MM_LLM || 'auto' }}
+      MM_LLM: ${{ vars.MM_LLM || 'ollama' }}
+      MM_LLM_MODEL: ${{ vars.MM_LLM_MODEL || 'qwen2.5:3b' }}
+      MM_LLM_BASE_URL: ${{ vars.MM_LLM_BASE_URL }}
+      MM_LLM_API_KEY: ${{ secrets.MM_LLM_API_KEY }}
       VTPASS_API_KEY: ${{ secrets.VTPASS_API_KEY }}
       VTPASS_SECRET_KEY: ${{ secrets.VTPASS_SECRET_KEY }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_OWNER_ID: ${{ secrets.TELEGRAM_OWNER_ID }}
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m meterminder doctor
-      - name: Raw GitHub Models probe
-        if: always()
+      - name: Restore cached model
+        if: env.MM_LLM == 'ollama'
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama/models
+          key: ollama-${{ env.MM_LLM_MODEL }}
+      - name: Start the local model
+        if: env.MM_LLM == 'ollama'
         run: |
-          for model in openai/gpt-4.1-mini openai/gpt-4o-mini; do
-            echo "== $model"
-            curl -sS -i -m 30 -X POST https://models.github.ai/inference/chat/completions \
-              -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              -H "X-GitHub-Api-Version: 2022-11-28" -H "Content-Type: application/json" \
-              -d "{\"model\":\"$model\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with {\\\"ok\\\": true}\"}]}" | head -c 900; echo
-          done
-          echo "== catalog"; curl -sS -m 20 -o /dev/null -w "%{http_code}\n" https://models.github.ai/catalog/models -H "Authorization: Bearer $GITHUB_TOKEN"
+          curl -fsSL https://ollama.com/install.sh | sh
+          sudo systemctl stop ollama 2>/dev/null || true
+          OLLAMA_MODELS="$HOME/.ollama/models" nohup ollama serve > /tmp/ollama.log 2>&1 &
+          for i in $(seq 1 30); do ollama list >/dev/null 2>&1 && break; sleep 1; done
+          ollama pull "$MM_LLM_MODEL"
+      - run: python -m meterminder doctor

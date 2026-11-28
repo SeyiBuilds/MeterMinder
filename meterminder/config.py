@@ -60,7 +60,8 @@ class Config:
     inbox_dir: Path = Path("inbox")
     llm_provider: str = "offline"
     llm_model: str = ""
-    github_token: str | None = field(default=None, repr=False)
+    llm_base_url: str = ""
+    llm_api_key: str | None = field(default=None, repr=False)
     vtpass_base_url: str = SANDBOX_BASE_URL
     vtpass_api_key: str | None = field(default=None, repr=False)
     vtpass_secret_key: str | None = field(default=None, repr=False)
@@ -205,14 +206,14 @@ def load_config(
     )
 
     llm = raw.get("llm", {})
-    github_token = merged_env.get("GITHUB_TOKEN") or merged_env.get("GH_MODELS_TOKEN") or None
     provider = (merged_env.get("MM_LLM") or llm.get("provider") or "auto").strip().lower()
     if provider == "auto":
-        provider = "github" if (mode == "sandbox" and github_token) else "offline"
-    if provider not in ("github", "ollama", "offline"):
-        raise ConfigError("llm.provider must be auto, github, ollama or offline")
-    if provider == "github" and not github_token:
-        raise ConfigError("llm provider github needs GITHUB_TOKEN (set automatically in GitHub Actions)")
+        provider = "offline"
+    if provider not in ("ollama", "openai", "offline"):
+        raise ConfigError("llm.provider must be auto, ollama, openai or offline")
+    llm_base_url = str(merged_env.get("MM_LLM_BASE_URL") or llm.get("base_url") or "")
+    if provider == "openai" and not llm_base_url:
+        raise ConfigError("llm provider openai needs MM_LLM_BASE_URL (and usually MM_LLM_API_KEY)")
 
     return Config(
         mode=mode,
@@ -223,7 +224,8 @@ def load_config(
         inbox_dir=inbox_dir,
         llm_provider=provider,
         llm_model=str(merged_env.get("MM_LLM_MODEL") or llm.get("model") or ""),
-        github_token=github_token,
+        llm_base_url=llm_base_url,
+        llm_api_key=merged_env.get("MM_LLM_API_KEY") or None,
         vtpass_base_url=base_url,
         vtpass_api_key=api_key,
         vtpass_secret_key=secret_key,

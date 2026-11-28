@@ -2,9 +2,11 @@
 buy, hold or ask. Both must return JSON matching a fixed schema; anything else is dropped.
 
 Providers:
-  github   GitHub Models (free tier). In GitHub Actions the built-in GITHUB_TOKEN works.
-  ollama   a local model, no account needed.
-  offline  deterministic rules standing in for the model, used in mock mode and tests.
+  ollama   a local open model (default Qwen2.5 3B). No account or key. The GitHub Actions
+           workflow starts it on the runner only when a run needs it.
+  openai   any OpenAI-compatible endpoint, if you have a key (OpenRouter, Groq, ...).
+  offline  deterministic rules standing in for the model, used in mock mode, in tests,
+           and as the fallback when a model call fails.
 
 The LLM never sees keys, the meter number or the ability to call a tool. A code tripwire
 scans every untrusted text for injection patterns, independent of what the model says.
@@ -98,17 +100,18 @@ def _post_json(url: str, headers: dict[str, str], body: dict[str, Any], timeout:
         raise LLMError(f"HTTP {status} {ctype or 'no content type'}, body not JSON: {raw[:160]!r}") from None
 
 
-class GitHubModels:
-    name = "github"
-    URL = "https://models.github.ai/inference/chat/completions"
+class OpenAICompatible:
+    """Any OpenAI-style chat completions endpoint (OpenRouter, Groq, a self-hosted server)."""
+    name = "openai"
 
-    def __init__(self, token: str, model: str = "openai/gpt-4.1-mini", timeout: float = 45):
-        self.token, self.model, self.timeout = token, model, timeout
+    def __init__(self, base_url: str, api_key: str | None, model: str, timeout: float = 60):
+        self.url = base_url.rstrip("/") + "/chat/completions"
+        self.api_key, self.model, self.timeout = api_key, model, timeout
 
     def complete(self, system: str, user: str) -> tuple[str, dict[str, Any]]:
+        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         data = _post_json(
-            self.URL,
-            {"Authorization": f"Bearer {self.token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
+            self.url, headers,
             {"model": self.model, "temperature": 0, "response_format": {"type": "json_object"},
              "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]},
             self.timeout,
@@ -116,13 +119,13 @@ class GitHubModels:
         try:
             return data["choices"][0]["message"]["content"], data.get("usage") or {}
         except (KeyError, IndexError, TypeError):
-            raise LLMError("unexpected response from GitHub Models") from None
+            raise LLMError("unexpected response shape from the model endpoint") from None
 
 
 class Ollama:
     name = "ollama"
 
-    def __init__(self, model: str = "qwen2.5:3b", url: str = "http://localhost:11434", timeout: float = 120):
+    def __init__(self, model: str = "qwen2.5:3b", url: str = "http://localhost:11434", timeout: float = 240):
         self.model, self.url, self.timeout = model, url.rstrip("/"), timeout
 
     def complete(self, system: str, user: str) -> tuple[str, dict[str, Any]]:

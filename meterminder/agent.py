@@ -322,7 +322,7 @@ class Agent:
 
     # The run.
 
-    def run(self, inbox: Path | None = None) -> RunSummary:
+    def run(self, inbox: Path | None = None, defer_llm: bool = False) -> RunSummary:
         start = self.now()
         run_id = new_run_id(start)
         self.trace = Trace(self.cfg.state_dir / "traces", run_id, self.now)
@@ -332,7 +332,7 @@ class Agent:
         brain = self.brain_factory(self.trace)
         self.log("start", "agent", {"mode": self.cfg.mode, "llm": brain.provider.name, "trigger": "scheduled run"})
         try:
-            summary = self._run(brain, inbox or self.cfg.inbox_dir)
+            summary = self._run(brain, inbox or self.cfg.inbox_dir, defer_llm)
         except Exception as exc:  # never die silently: record, alert, save state
             self.log("alert", "agent", {"message": "run crashed; no purchase was in flight unless the ledger shows an unresolved attempt", "error": f"{type(exc).__name__}: {exc}"[:300]})
             self.notify(f"MeterMinder hit an error and stopped this run: {type(exc).__name__}. It will retry on the next run.", dedupe=f"crash:{type(exc).__name__}")
@@ -342,13 +342,30 @@ class Agent:
         summary.run_id, summary.trace_path = run_id, str(self.trace.path)
         return summary
 
-    def _run(self, brain: Brain, inbox: Path) -> RunSummary:
+    def needs_model(self) -> bool:
+        """Will this run call the model? Checked before loading one, so idle runs stay fast."""
+        if self.state.queued_messages:
+            return True
+        pending = self.state.pending_approval
+        if pending and pending["status"] in ("pending", "approved"):
+            return False
+        meter = self.meter()
+        meter.advance(self.now())
+        if meter.days_left() < self.cfg.household.buy_below_days:
+            return True
+        return any(f.get("instruction") == "buy" and f["sender_role"] in ("owner", "member") and not f["suspicious"]
+                   for f in self.recent_facts())
+
+    def _run(self, brain: Brain, inbox: Path, defer_llm: bool = False) -> RunSummary:
         self.poll()
         if self.kill_path.exists():
             self.log("kill", "human", {"stage": "start of run", "message": "kill switch is on; nothing runs until /resume"})
             return RunSummary("", "killed", "kill switch on")
 
         self.ingest_files(inbox)
+        if defer_llm and self.needs_model():
+            self.log("decided", "code", {"step": "defer", "reason": "this run needs the model; starting it and running again"})
+            return RunSummary("", "needs_model", "model needed")
 
         meter = self.meter()
         now = self.now()

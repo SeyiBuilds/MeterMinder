@@ -34,6 +34,8 @@ buy_below_days = 2         # buy when the forecast drops below this
 target_days = 7            # how many days of units each purchase aims for
 
 [llm]
-# auto: GitHub Models when GITHUB_TOKEN is set in sandbox mode, otherwise offline rules.
-provider = "auto"          # auto | github | ollama | offline
-model = ""                 # default: openai/gpt-4.1-mini (github) or qwen2.5:3b (ollama)
+# ollama: local open model, no key (the GitHub Actions workflow starts it when a run needs it)
+# openai: any OpenAI-compatible endpoint (set MM_LLM_BASE_URL and MM_LLM_API_KEY)
+# offline/auto: deterministic rules only
+provider = "auto"
+model = ""                 # default qwen2.5:3b for ollama

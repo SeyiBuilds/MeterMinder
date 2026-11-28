@@ -9,7 +9,6 @@ on:
 
 permissions:
   contents: write   # push state to the state branch
-  models: read      # GitHub Models with the built-in GITHUB_TOKEN
 
 concurrency:
   group: meterminder-agent   # one run at a time, so a purchase can never overlap another
@@ -21,13 +20,15 @@ jobs:
     timeout-minutes: 10
     env:
       MM_MODE: ${{ vars.MM_MODE || 'mock' }}
-      MM_LLM: ${{ vars.MM_LLM || 'auto' }}
+      MM_LLM: ${{ vars.MM_LLM || 'ollama' }}
+      MM_LLM_MODEL: ${{ vars.MM_LLM_MODEL || 'qwen2.5:3b' }}
+      MM_LLM_BASE_URL: ${{ vars.MM_LLM_BASE_URL }}
+      MM_LLM_API_KEY: ${{ secrets.MM_LLM_API_KEY }}
       VTPASS_API_KEY: ${{ secrets.VTPASS_API_KEY }}
       VTPASS_SECRET_KEY: ${{ secrets.VTPASS_SECRET_KEY }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_OWNER_ID: ${{ secrets.TELEGRAM_OWNER_ID }}
       TELEGRAM_MEMBER_IDS: ${{ secrets.TELEGRAM_MEMBER_IDS }}
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
@@ -47,7 +48,35 @@ jobs:
           mkdir -p state
           if [ -d ../statewt/state ]; then cp -a ../statewt/state/. state/; fi
 
+      # Most runs need no model (nothing new, plenty of units). The first pass exits 75 before
+      # any model call when one is needed; only then is the local model started.
       - name: Run MeterMinder
+        id: first
+        run: |
+          set +e
+          python -m meterminder run --defer-llm
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" != "0" ] && [ "$code" != "75" ]; then exit "$code"; fi
+
+      - name: Restore cached model
+        if: steps.first.outputs.code == '75' && env.MM_LLM == 'ollama'
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama/models
+          key: ollama-${{ env.MM_LLM_MODEL }}
+
+      - name: Start the local model
+        if: steps.first.outputs.code == '75' && env.MM_LLM == 'ollama'
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          sudo systemctl stop ollama 2>/dev/null || true
+          OLLAMA_MODELS="$HOME/.ollama/models" nohup ollama serve > /tmp/ollama.log 2>&1 &
+          for i in $(seq 1 30); do ollama list >/dev/null 2>&1 && break; sleep 1; done
+          ollama pull "$MM_LLM_MODEL"
+
+      - name: Run MeterMinder with the model
+        if: steps.first.outputs.code == '75'
         run: python -m meterminder run
 
       - name: Save state to the state branch
