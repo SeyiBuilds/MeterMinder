@@ -26,3 +26,14 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m meterminder doctor
+      - name: Raw GitHub Models probe
+        if: always()
+        run: |
+          for model in openai/gpt-4.1-mini openai/gpt-4o-mini; do
+            echo "== $model"
+            curl -sS -i -m 30 -X POST https://models.github.ai/inference/chat/completions \
+              -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" -H "Content-Type: application/json" \
+              -d "{\"model\":\"$model\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with {\\\"ok\\\": true}\"}]}" | head -c 900; echo
+          done
+          echo "== catalog"; curl -sS -m 20 -o /dev/null -w "%{http_code}\n" https://models.github.ai/catalog/models -H "Authorization: Bearer $GITHUB_TOKEN"
