@@ -18,6 +18,7 @@ import html
 from html.parser import HTMLParser
 import json
 import math
+import os
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -480,7 +481,8 @@ class Agent:
         self.trace.listeners.append(monitor)
         self.purchaser = self.purchaser_factory(self.trace, self.is_killed)
         brain = self.brain_factory(self.trace)
-        self.log("start", "agent", {"mode": self.cfg.mode, "llm": brain.provider.name, "trigger": "scheduled run"})
+        trigger = {"schedule": "scheduled run", "workflow_dispatch": "manual dispatch"}.get(os.environ.get("GITHUB_EVENT_NAME", ""), "command line")
+        self.log("start", "agent", {"mode": self.cfg.mode, "llm": brain.provider.name, "trigger": trigger})
         try:
             summary = self._run(brain, inbox or self.cfg.inbox_dir, defer_llm)
         except Exception as exc:  # never die silently: record, alert, save state
