@@ -41,3 +41,12 @@ jobs:
           for i in $(seq 1 30); do ollama list >/dev/null 2>&1 && break; sleep 1; done
           ollama pull "$MM_LLM_MODEL"
       - run: python -m meterminder doctor
+      - name: Raw VTpass verify (read-only, spends nothing)
+        if: always() && env.MM_MODE == 'sandbox'
+        run: |
+          echo "runner IP: $(curl -sS -m 10 https://api.ipify.org)"
+          curl -sS -m 30 -X POST https://sandbox.vtpass.com/api/merchant-verify \
+            -H "api-key: $(echo -n "$VTPASS_API_KEY" | tr -d '[:space:]')" \
+            -H "secret-key: $(echo -n "$VTPASS_SECRET_KEY" | tr -d '[:space:]')" \
+            -H "Content-Type: application/json" \
+            -d '{"billersCode":"1111111111111","serviceID":"ikeja-electric","type":"prepaid"}'; echo
