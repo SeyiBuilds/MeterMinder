@@ -69,13 +69,27 @@ class Provider(Protocol):
 
 # Providers.
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirected POST silently turns into a GET and loses its body; fail loudly instead."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def _post_json(url: str, headers: dict[str, str], body: dict[str, Any], timeout: float) -> dict[str, Any]:
-    request = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", **headers}, method="POST")
+    request = urllib.request.Request(
+        url, data=json.dumps(body).encode(), method="POST",
+        headers={"Content-Type": "application/json", "User-Agent": "MeterMinder/0.1", **headers},
+    )
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with _OPENER.open(request, timeout=timeout) as response:
             status, ctype, raw = response.status, response.headers.get("Content-Type", ""), response.read()
     except urllib.error.HTTPError as exc:
-        raise LLMError(f"HTTP {exc.code}: {exc.read()[:200]!r}") from None
+        where = exc.headers.get("Location") if exc.headers else None
+        raise LLMError(f"HTTP {exc.code}" + (f" redirect to {where}" if where else "") + f": {exc.read()[:200]!r}") from None
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise LLMError(str(exc)) from None
     try:
@@ -94,7 +108,7 @@ class GitHubModels:
     def complete(self, system: str, user: str) -> tuple[str, dict[str, Any]]:
         data = _post_json(
             self.URL,
-            {"Authorization": f"Bearer {self.token}", "Accept": "application/json"},
+            {"Authorization": f"Bearer {self.token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
             {"model": self.model, "temperature": 0, "response_format": {"type": "json_object"},
              "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]},
             self.timeout,
