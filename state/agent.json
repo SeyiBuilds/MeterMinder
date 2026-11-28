@@ -1,5 +1,5 @@
 {
- "telegram_offset": 32198003,
+ "telegram_offset": 32198013,
  "processed_files": [],
  "queued_messages": [],
  "facts": [
@@ -65,24 +65,16 @@
    "suspicion_reason": "",
    "confidence": 1.0,
    "sender_id": 7130680780,
-   "ts": "2026-11-28T18:31:33.123002+00:00"
+   "ts": "2026-11-28T18:31:33.123002+00:00",
+   "consumed": true
   }
  ],
- "pending_approval": {
-  "id": "c151be00",
-  "amount_ngn": 4500,
-  "reason": "Owner is running low on electricity units",
-  "status": "pending",
-  "expires_at": "2026-11-28T20:31:33.123002+00:00",
-  "facts_used": [
-   "f4"
-  ]
- },
+ "pending_approval": null,
  "alerts_sent": [],
  "fact_counter": 4,
  "meter": {
-  "units_kwh": 50.99,
-  "updated_at": "2026-11-28T19:02:25Z",
+  "units_kwh": 111.652,
+  "updated_at": "2026-11-28T19:10:39Z",
   "band": "B",
   "load_kw": 0.4,
   "supply_hours_per_day": 18.0,
@@ -98,6 +90,12 @@
     "kind": "credit",
     "value": 47.21307937193115,
     "source": "purchase 2026112816015ee9b75decfb"
+   },
+   {
+    "ts": "2026-11-28T19:10:39Z",
+    "kind": "credit",
+    "value": 60.70253062105435,
+    "source": "purchase 202611282010e9ee12dec2c8"
    }
   ]
  }
