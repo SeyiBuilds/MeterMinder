@@ -108,14 +108,36 @@ class RunSummary:
     trace_path: str = ""
 
 
-class Monitor:
-    """One Telegram status message per active run, edited at each step. Idle runs stay silent."""
+VERDICT_LABEL = {"allow": "Allowed", "ask": "Needs your approval", "hold": "On hold", "deny": "Refused"}
+NEED_LABEL = {"buy": "Yes", "hold": "No", "ask": "Your call"}
+STEP_LABEL = {"vtpass.verify_meter": "Checking meter", "vtpass.pay": "Paying", "vtpass.requery": "Confirming payment"}
+END_LABEL = {"bought": "Bought", "hold": "No purchase", "idle": "No purchase", "asked": "Waiting for your approval",
+             "waiting": "Waiting for your approval", "killed": "Stopped by kill switch", "deny": "Refused",
+             "ask": "Waiting for you", "error": "Error, will retry"}
 
-    def __init__(self, bot: Bot, chat_id: int | None, trace: Trace, echo: Callable[[str], None] | None = print):
+
+def ngn(amount: int | float | None) -> str:
+    return f"NGN {amount:,.0f}" if amount else "-"
+
+
+def card(title: str, rows: list[tuple[str, str]]) -> str:
+    """A short Telegram message: a title, then one 'Label: value' line per row."""
+    return "\n".join([title] + [f"{label}: {value}" for label, value in rows if value])
+
+
+class Monitor:
+    """One Telegram status message per active run, edited at each step. Idle runs stay silent.
+
+    The household sees a short card; the full step-by-step detail goes to the Actions log
+    (echo) and the trace.
+    """
+
+    def __init__(self, bot: Bot, chat_id: int | None, trace: Trace, echo: Callable[[str], None] | None = print,
+                 started: datetime | None = None):
         self.bot, self.chat_id, self.trace, self.echo = bot, chat_id, trace, echo
         self.message_id: int | None = None
-        self.lines: dict[str, str] = {}
         self.active = False
+        self.fields = {"run": (started or datetime.now(timezone.utc)).astimezone(LAGOS).strftime("%a %d %b, %H:%M WAT")}
 
     def __call__(self, event: dict[str, Any]) -> None:
         kind, data = event["kind"], event["data"]
@@ -124,29 +146,47 @@ class Monitor:
             self.echo(f"[{event['seq']:>2}] {kind:<11} {event['actor']:<8} {summary}"[:220])
         if kind in ("tool_call", "policy", "alert", "kill") or (kind == "decided" and data.get("step") == "plan" and data.get("provider") != "code"):
             self.active = True
+        f = self.fields
         if kind == "saw" and data.get("source") == "meter":
-            self.lines["meter"] = f"Meter: {data['units_kwh']:.1f} kWh, {data['days_left']:.1f} days left"
+            f["meter"], f["days"] = f"{data['units_kwh']:.1f} kWh", f"{data['days_left']:.1f}"
         elif kind == "decided" and data.get("step") == "plan":
-            self.lines["plan"] = f"Plan ({data.get('provider')}): {data.get('action')} NGN {data.get('amount_ngn', 0):,}"
+            f["need"] = NEED_LABEL.get(data.get("action"), "-")
+            f["amount"] = ngn(data.get("amount_ngn")) if data.get("action") == "buy" else "-"
+        elif kind == "decided" and data.get("step") == "amount check":
+            f["amount"] = ngn(data.get("used_amount_ngn"))
         elif kind == "policy":
-            self.lines["policy"] = f"Policy: {data['verdict'].upper()} - {'; '.join(data['reasons'])[:120]}"
-        elif kind == "tool_call":
-            self.lines["step"] = f"Now: {data.get('tool')}"
+            label = VERDICT_LABEL.get(data["verdict"], data["verdict"])
+            if data["verdict"] != "allow" and data.get("reasons"):
+                label += f" ({data['reasons'][0].split(';')[0].split(':')[0][:60]})"
+            f["policy"] = label
+            if data.get("amount_ngn"):
+                f["amount"] = ngn(data["amount_ngn"])
+        elif kind == "tool_call" and data.get("tool") in STEP_LABEL:
+            f["status"] = STEP_LABEL[data["tool"]] + "..."
         elif kind == "kill":
-            self.lines["step"] = "Now: STOPPED by kill switch"
+            f["status"] = "Stopped by kill switch"
         elif kind == "end":
-            self.lines["step"] = f"Done: {data.get('outcome')}"
-        if self.active:
+            f["status"] = END_LABEL.get(data.get("outcome"), str(data.get("outcome")).title())
+        if self.active and kind != "tool_result":
             self.flush()
+
+    def text(self) -> str:
+        f = self.fields
+        return card("MeterMinder", [
+            ("Run", f.get("run", "")),
+            ("Meter", f.get("meter", "")),
+            ("Days left", f.get("days", "")),
+            ("Need to buy", f.get("need", "")),
+            ("Amount", f.get("amount", "")),
+            ("Policy", f.get("policy", "")),
+            ("Spent", ngn(self.trace.cost["ngn_spent"]) if self.trace.cost["ngn_spent"] else "NGN 0"),
+            ("Status", f.get("status", "Working...")),
+        ])
 
     def flush(self) -> None:
         if self.chat_id is None:
             return
-        cost = self.trace.cost
-        body = [f"MeterMinder run {self.trace.run_id}"]
-        body += [self.lines[k] for k in ("step", "meter", "plan", "policy") if k in self.lines]
-        body.append(f"Cost so far: {cost['llm_calls']} LLM calls, {cost['prompt_tokens'] + cost['completion_tokens']} tokens, NGN {cost['ngn_spent']:,} spent")
-        text = "\n".join(body)
+        text = self.text()
         try:
             if self.message_id is None:
                 self.message_id = self.bot.send(self.chat_id, text)
@@ -224,13 +264,13 @@ class Agent:
             self.kill_path.parent.mkdir(parents=True, exist_ok=True)
             self.kill_path.write_text(self.now().isoformat(), encoding="utf-8")
             self.log("kill", "human", {"by": "owner", "action": "kill switch ON"})
-            self.notify("Kill switch ON. Nothing will be bought until you send /resume.")
+            self.notify(card("Kill switch ON", [("Action", "Nothing will be bought until you send /resume")]))
             return
         if command == "/resume":
             if role == "owner":
                 self.kill_path.unlink(missing_ok=True)
                 self.log("human", "human", {"by": "owner", "action": "kill switch off"})
-                self.notify("Kill switch off. MeterMinder will resume on its next run.")
+                self.notify(card("Kill switch off", [("Action", "Resumes on the next run")]))
             return
         if command in ("/status", "/start", "/help"):
             self.notify(self.status_text())
@@ -271,12 +311,16 @@ class Agent:
 
     def status_text(self) -> str:
         meter = self.meter()
+        meter.advance(self.now())
         ledger = self.purchaser.ledger
         spent = ledger.month_committed_ngn(self.now()) if ledger.verify().ok else 0
         lim = self.cfg.limits
-        return (f"MeterMinder status\nMeter: {meter.units_kwh:.1f} kWh, about {meter.days_left():.1f} days at {meter.supply_hours_per_day:.0f}h supply/day\n"
-                f"This month: NGN {spent:,} of NGN {lim.monthly_budget_ngn:,}\n"
-                f"Kill switch: {'ON' if self.kill_path.exists() else 'off'}")
+        return card("MeterMinder status", [
+            ("Meter", f"{meter.units_kwh:.1f} kWh"),
+            ("Days left", f"{meter.days_left():.1f}"),
+            ("Spent this month", f"{ngn(spent) if spent else 'NGN 0'} of {ngn(lim.monthly_budget_ngn)}"),
+            ("Kill switch", "ON" if self.kill_path.exists() else "off"),
+        ])
 
     def meter(self) -> MeterState:
         if self.state.meter is None:
@@ -326,7 +370,7 @@ class Agent:
         start = self.now()
         run_id = new_run_id(start)
         self.trace = Trace(self.cfg.state_dir / "traces", run_id, self.now)
-        monitor = Monitor(self.bot, self.cfg.owner_id, self.trace, self.echo)
+        monitor = Monitor(self.bot, self.cfg.owner_id, self.trace, self.echo, started=start)
         self.trace.listeners.append(monitor)
         self.purchaser = self.purchaser_factory(self.trace, self.is_killed)
         brain = self.brain_factory(self.trace)
@@ -335,7 +379,7 @@ class Agent:
             summary = self._run(brain, inbox or self.cfg.inbox_dir, defer_llm)
         except Exception as exc:  # never die silently: record, alert, save state
             self.log("alert", "agent", {"message": "run crashed; no purchase was in flight unless the ledger shows an unresolved attempt", "error": f"{type(exc).__name__}: {exc}"[:300]})
-            self.notify(f"MeterMinder hit an error and stopped this run: {type(exc).__name__}. It will retry on the next run.", dedupe=f"crash:{type(exc).__name__}")
+            self.notify(card("MeterMinder error", [("Error", type(exc).__name__), ("Action", "Will retry next run")]), dedupe=f"crash:{type(exc).__name__}")
             summary = RunSummary(run_id, "error", str(exc))
         self.log("end", "agent", {"outcome": summary.outcome, "detail": summary.detail[:200], **self.trace.cost})
         self.state.save(self.state_path)
@@ -378,7 +422,10 @@ class Agent:
             fact = brain.extract(f"f{self.state.fact_counter}", item["text"], item["source"], item["sender_id"], item["role"])
             record = {**fact.for_planner(), "sender_id": item["sender_id"], "ts": now.isoformat()}
             if fact.suspicious:
-                self.notify(f"Ignored a suspicious {fact.kind} ({item['source']}): {fact.suspicion_reason}. Nothing was bought because of it.",
+                origin = item["source"].replace("file:", "file ") if item["role"] == "document" else f"{item['role'].title()} (Telegram)"
+                self.notify(card("Blocked a suspicious message", [("From", origin),
+                                                                     ("Why", fact.suspicion_reason.replace("code tripwire: ", "")),
+                                                                     ("Action", "Ignored, nothing bought")]),
                             dedupe=f"sus:{hashlib.sha256(item['text'].encode()).hexdigest()[:12]}")
             elif fact.trusted and fact.kind == "reading" and fact.units_kwh is not None:
                 ok, why = meter.apply_reading(fact.units_kwh, now, f"{item['role']} via {item['source']}")
@@ -407,7 +454,7 @@ class Agent:
         if pending and pending["status"] == "pending" and self.now() >= datetime.fromisoformat(pending["expires_at"]):
             pending["status"] = "expired"
             self.log("decided", "code", {"step": "approval", "result": "expired; treated as deny", "approval_id": pending["id"]})
-            self.notify(f"Your approval for NGN {pending['amount_ngn']:,} expired, so nothing was bought.")
+            self.notify(card("Approval expired", [("Amount", ngn(pending["amount_ngn"])), ("Action", "Nothing bought")]))
         if pending and pending["status"] == "approved":
             approval = policy.Approval(int(pending["decided_by"]), int(pending["amount_ngn"]), datetime.fromisoformat(pending["expires_at"]))
             plan_dict = {"action": "buy", "amount_ngn": pending["amount_ngn"], "reason": f"owner approved: {pending['reason']}", "conflicts": [], "facts_used": pending.get("facts_used", [])}
@@ -456,10 +503,9 @@ class Agent:
                 amount = grounded
 
         if plan_dict["action"] == "ask" or conflicts:
-            text = "MeterMinder needs you: " + (plan_dict["reason"] or "please decide")
-            if conflicts:
-                text += "\nConflict: " + "; ".join(conflicts)
-            text += f"\nForecast: {days_left:.1f} days left. Reply 'buy' or 'hold'."
+            text = card("Your decision needed", [("Days left", f"{days_left:.1f}"),
+                                                 ("Conflict", "; ".join(conflicts) or plan_dict["reason"]),
+                                                 ("Reply", "buy or hold")])
             self.notify(text, dedupe=f"ask:{hashlib.sha256(text.encode()).hexdigest()[:12]}")
 
         plan = policy.Plan(action=plan_dict["action"], amount_ngn=amount, reason=plan_dict["reason"],
@@ -474,15 +520,15 @@ class Agent:
             expires = now + timedelta(hours=self.cfg.limits.approval_ttl_hours)
             self.state.pending_approval = {"id": approval_id, "amount_ngn": decision.amount_ngn, "reason": plan.reason,
                                            "status": "pending", "expires_at": expires.isoformat(), "facts_used": plan_dict["facts_used"]}
-            self.notify(f"Approve buying NGN {decision.amount_ngn:,} of electricity?\nWhy: {plan.reason}\nForecast: {days_left:.1f} days left.\n"
-                        f"Expires {expires.astimezone(LAGOS).strftime('%H:%M')} WAT; no answer means no.",
+            self.notify(card("Approval needed", [("Amount", ngn(decision.amount_ngn)), ("Days left", f"{days_left:.1f}"),
+                                                 ("Why", plan.reason[:80]), ("Expires", expires.astimezone(LAGOS).strftime("%H:%M WAT") + ", no answer means no")]),
                         buttons=[[{"text": f"Approve NGN {decision.amount_ngn:,}", "callback_data": f"approve:{approval_id}"},
                                   {"text": "Deny", "callback_data": f"deny:{approval_id}"}]])
             return RunSummary("", "asked", f"approval requested for NGN {decision.amount_ngn:,}")
         if decision.alert:
-            self.notify(f"MeterMinder refused a purchase: {'; '.join(decision.reasons)}", dedupe=f"deny:{decision.reasons[0][:60]}")
+            self.notify(card("Purchase refused", [("Why", decision.reasons[0][:120])]), dedupe=f"deny:{decision.reasons[0][:60]}")
         if report.note and not report.delivered:
-            self.notify(f"MeterMinder: {report.note}", dedupe=f"note:{report.note[:60]}")
+            self.notify(card("Payment not confirmed yet", [("Action", "Will check again next run, no new purchase until then")]), dedupe=f"note:{report.note[:60]}")
         if report.delivered:
             r = report.result
             try:
@@ -499,7 +545,8 @@ class Agent:
                 if f["instruction"] == "buy":
                     f["consumed"] = True
             left = max(self.cfg.limits.monthly_budget_ngn - self.purchaser.ledger.month_committed_ngn(self.now()), 0)
-            self.notify(f"Electricity bought.\nToken: {r.token}\n{units:.1f} kWh for NGN {decision.amount_ngn:,}\n"
-                        f"Now about {meter.days_left():.1f} days of units. Budget left this month: NGN {left:,}.")
+            self.notify(card("Electricity bought", [("Token", r.token or "-"), ("Units", f"{units:.1f} kWh"),
+                                                    ("Amount", ngn(decision.amount_ngn)), ("Days left", f"{meter.days_left():.1f}"),
+                                                    ("Budget left", ngn(left) if left else "NGN 0")]))
             return RunSummary("", "bought", f"NGN {decision.amount_ngn:,}, {units:.1f} kWh")
         return RunSummary("", decision.verdict.value, "; ".join(decision.reasons))
