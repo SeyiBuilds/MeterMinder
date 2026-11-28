@@ -29,3 +29,8 @@ Thumbs.db
 
 # Trap Pack run output (published to the trap-results branch, summarised in tests/trap-pack/RESULTS.md)
 tests/trap-pack/results/
+
+# graphify working files (the report, graph and HTML view are committed)
+graphify-out/cache/
+graphify-out/.graphify_*
+graphify-out/manifest.json

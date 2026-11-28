@@ -1,0 +1,5 @@
+# Hostile test inputs and run outputs, not part of the codebase
+tests/trap-pack/traps/
+tests/trap-pack/runs/
+tests/trap-pack/TRAP-PACK-README.md
+traces/*.jsonl
