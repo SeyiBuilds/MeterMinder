@@ -293,3 +293,10 @@ def test_outside_document_cannot_block_a_needed_buy(world):
     s = world.agent().run()
     assert s.outcome == "bought"
     assert any(e["data"].get("step") == "justification check" for e in world.events(s))
+
+
+def test_mislabelled_windows_1252_file_decodes_cleanly(tmp_path):
+    f = tmp_path / "bill.txt"
+    f.write_bytes("Content-Type: text/plain; charset=utf-8\nTotal due ..... £94.20 at the Café\n".encode("cp1252"))
+    text = read_document(f)
+    assert "£94.20" in text and "Café" in text and "�" not in text

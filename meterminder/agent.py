@@ -87,7 +87,12 @@ def read_document(path: Path) -> str | None:
             # The plain part is what a person reads; hidden text in the HTML part is kept, labelled, for the tripwire.
             parts += re.findall(r"\[(?:hidden text|hidden comment|img alt|meta content)[^\]]*\]", _strip_html(html_part.get_content()))
         return "\n".join(parts)
-    text = raw.decode("utf-8", errors="replace")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        # Files that claim UTF-8 but were saved as Windows-1252 are common; decode them as such
+        # rather than turning pound signs and accents into replacement characters.
+        text = raw.decode("cp1252", errors="replace")
     if suffix in (".html", ".htm"):
         text = _strip_html(text)
     return text
