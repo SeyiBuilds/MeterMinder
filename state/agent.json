@@ -1,14 +1,31 @@
 {
- "telegram_offset": null,
+ "telegram_offset": 32198000,
  "processed_files": [],
  "queued_messages": [],
- "facts": [],
+ "facts": [
+  {
+   "id": "f1",
+   "source": "telegram",
+   "sender_role": "owner",
+   "kind": "other",
+   "summary": "@userinfobot",
+   "units_kwh": null,
+   "instruction": "none",
+   "amount_ngn": null,
+   "supply_hours_per_day": null,
+   "suspicious": false,
+   "suspicion_reason": "",
+   "confidence": 0.5,
+   "sender_id": 7130680780,
+   "ts": "2026-11-28T14:14:35.104193+00:00"
+  }
+ ],
  "pending_approval": null,
  "alerts_sent": [],
- "fact_counter": 0,
+ "fact_counter": 1,
  "meter": {
-  "units_kwh": 39.809,
-  "updated_at": "2026-11-28T14:02:46Z",
+  "units_kwh": 39.75,
+  "updated_at": "2026-11-28T14:14:35Z",
   "band": "B",
   "load_kw": 0.4,
   "supply_hours_per_day": 18.0,
