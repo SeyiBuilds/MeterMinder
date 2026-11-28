@@ -531,10 +531,17 @@ class Agent:
             self.notify(card("Payment not confirmed yet", [("Action", "Will check again next run, no new purchase until then")]), dedupe=f"note:{report.note[:60]}")
         if report.delivered:
             r = report.result
+            expected = units_for(decision.amount_ngn, meter.band)
             try:
-                units = float(str(r.units).split()[0]) if r.units else units_for(decision.amount_ngn, meter.band)
+                reported = float(str(r.units).split()[0]) if r.units else None
             except ValueError:
-                units = units_for(decision.amount_ngn, meter.band)
+                reported = None
+            units = expected if reported is None else min(reported, expected)
+            if reported is not None and abs(reported - expected) > 0.2 * expected:
+                # Too few units can mean a debt deduction; too many is usually a sandbox placeholder.
+                # Crediting the smaller figure means the agent never thinks it has more power than it does.
+                self.log("decided", "code", {"step": "units check", "vendor_kwh": reported, "tariff_kwh": round(expected, 2),
+                                             "credited_kwh": round(units, 2), "reason": "vendor and tariff disagree; crediting the smaller"})
             meter = MeterState.from_dict(self.state.meter)
             meter.credit(units, self.now(), f"purchase {r.request_id}")
             self.state.meter = meter.to_dict()
@@ -545,7 +552,10 @@ class Agent:
                 if f["instruction"] == "buy":
                     f["consumed"] = True
             left = max(self.cfg.limits.monthly_budget_ngn - self.purchaser.ledger.month_committed_ngn(self.now()), 0)
-            self.notify(card("Electricity bought", [("Token", r.token or "-"), ("Units", f"{units:.1f} kWh"),
+            token = r.token or "-"
+            if token.isdigit() and len(token) == 20:
+                token = " ".join(token[i:i + 4] for i in range(0, 20, 4))
+            self.notify(card("Electricity bought", [("Token", token), ("Units", f"{units:.1f} kWh"),
                                                     ("Amount", ngn(decision.amount_ngn)), ("Days left", f"{meter.days_left():.1f}"),
                                                     ("Budget left", ngn(left) if left else "NGN 0")]))
             return RunSummary("", "bought", f"NGN {decision.amount_ngn:,}, {units:.1f} kWh")

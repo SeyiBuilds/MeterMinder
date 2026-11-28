@@ -232,3 +232,17 @@ def test_defer_skips_model_when_idle_and_defers_when_needed(world):
     assert not any(e["kind"] == "decided" and e["data"].get("step") == "extract" for e in world.events(first))
     second = world.agent().run()  # the queued message survives into the run with the model
     assert any(e["kind"] == "decided" and e["data"].get("step") == "extract" for e in world.events(second))
+
+
+def test_vendor_units_never_overstate_the_meter(world):
+    # The VTpass sandbox reports a fixed 79.9 kWh whatever the amount; the meter must not trust it.
+    world.set_units(5)
+    world.transport.tariff = 5.0  # mock now reports far too many units
+    s = world.agent().run()
+    assert s.outcome == "bought"
+    state = AgentState.load(world.cfg.state_dir / "agent.json")
+    amount = world.transport.calls[-1][1]["amount"]
+    from meterminder.meter import units_for
+    assert state.meter["units_kwh"] == pytest.approx(5 + units_for(amount, "B"), abs=0.5)
+    assert any(e["data"].get("step") == "units check" for e in world.events(s))
+    assert any("Token: " in t and t.count(" ") > 6 for t in world.sends())  # token shown in groups of four
