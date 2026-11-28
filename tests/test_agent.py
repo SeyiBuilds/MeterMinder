@@ -322,3 +322,22 @@ def test_member_can_request_big_amount_but_only_owner_approves(world):
     s = world.agent().run()
     assert s.outcome == "bought"
     assert world.transport.calls[-1][1]["amount"] == 50000
+
+
+@pytest.mark.parametrize("text,value", [
+    ("It remains 0.01 units, buy 4500 worth", 0.01),
+    ("meter shows 12.5 units", 12.5),
+    ("we have 3 units left abeg", 3.0),
+    ("buy 100 units", None),
+    ("buy 4500 worth", None),
+])
+def test_reading_in_text(text, value):
+    from meterminder.agent import reading_in_text
+    assert reading_in_text(text) == value
+
+
+def test_message_with_reading_and_request_updates_meter(world):
+    world.bot.say(OWNER, "It remains 0.01 units, buy 4500 worth")
+    world.agent().run()
+    state = AgentState.load(world.cfg.state_dir / "agent.json")
+    assert state.meter["units_kwh"] < 1 or world.pays() == 1

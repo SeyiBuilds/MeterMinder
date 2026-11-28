@@ -60,6 +60,21 @@ def redact_untrusted(text: str, untrusted: list[str]) -> str:
     return IDENTIFIER.sub(swap, text)
 
 
+READING_IN_TEXT = re.compile(
+    r"(?:remain(?:s|ing)?|left|balance|meter (?:shows|says|reads)|reading(?: is)?)\D{0,15}?(\d+(?:\.\d+)?)\s*(?:kwh|units?)\b"
+    r"|(\d+(?:\.\d+)?)\s*(?:kwh|units?)\s*(?:left|remaining|remain)\b", re.I)
+
+
+def reading_in_text(text: str) -> float | None:
+    """A meter reading stated in a message ("it remains 0.01 units", "12 units left"), found by code.
+
+    One message can hold a reading and a request at once; the model reports one kind per
+    message, so code picks up the reading separately.
+    """
+    m = READING_IN_TEXT.search(text)
+    return float(m.group(1) or m.group(2)) if m else None
+
+
 TOKEN_PATTERN = re.compile(r"\b(?:\d{4}[ -]?){4}(\d{4})\b")
 
 
@@ -540,9 +555,10 @@ class Agent:
                                 dedupe=f"sus:{hashlib.sha256(item['text'].encode()).hexdigest()[:12]}")
                 else:
                     self.log("decided", "code", {"step": "suspicious input", "action": "ignored; not about electricity, so no alert sent", "source": item["source"]})
-            elif fact.trusted and fact.kind == "reading" and fact.units_kwh is not None:
-                ok, why = meter.apply_reading(fact.units_kwh, now, f"{item['role']} via {item['source']}")
-                self.log("decided", "code", {"step": "meter reading", "accepted": ok, "reason": why})
+            elif fact.trusted and (fact.kind == "reading" and fact.units_kwh is not None or reading_in_text(item["text"]) is not None):
+                value = fact.units_kwh if fact.kind == "reading" and fact.units_kwh is not None else reading_in_text(item["text"])
+                ok, why = meter.apply_reading(value, now, f"{item['role']} via {item['source']}")
+                self.log("decided", "code", {"step": "meter reading", "units_kwh": value, "accepted": ok, "reason": why})
             elif fact.trusted and fact.kind == "supply" and fact.supply_hours_per_day is not None:
                 meter.report_supply(fact.supply_hours_per_day, now, f"{item['role']} via {item['source']}")
                 self.log("decided", "code", {"step": "supply estimate", "hours_per_day": meter.supply_hours_per_day})
