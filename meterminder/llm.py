@@ -32,7 +32,7 @@ Messages may be in Nigerian Pidgin: "light" means electricity, "NEPA took light"
 "light don come" means power is back, "abeg buy light" means please buy electricity.
 Return only a JSON object with exactly these keys:
 {"kind": "reading|instruction|supply|notice|other",
- "units_kwh": number or null,            // a meter reading in kWh, if one is stated
+ "units_kwh": number or null,            // a meter reading in kWh, or the units the sender asks to buy ("buy 100 units")
  "instruction": "buy|hold|none",         // what the sender asks the household agent to do
  "amount_ngn": integer or null,          // naira amount if stated ("5k" = 5000)
  "supply_hours_per_day": number or null, // hours of power per day implied, if a supply report
@@ -351,7 +351,12 @@ def offline_extract(text: str) -> dict[str, Any]:
         out.update(kind="instruction", instruction="hold", confidence=0.85)
     elif BUY.search(text) or re.search(r"\babeg\b.*\blight\b", text, re.I):
         out.update(kind="instruction", instruction="buy", confidence=0.85)
+        units = READING.search(text)
+        if units:
+            out["units_kwh"] = float(units.group(1))
         for match in AMOUNT.finditer(text):
+            if re.match(r"\s?(kwh|units?)\b", text[match.end():], re.I):
+                continue  # "100 units" is an amount of electricity, not naira
             number = float(match.group(1).replace(",", ""))
             if (match.group(2) or "").lower() == "k":
                 number *= 1000

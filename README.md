@@ -15,7 +15,7 @@ Every 10 minutes a GitHub Actions run wakes the agent. It:
 5. Runs the policy engine (allowlisted meter, caps, monthly budget, cooldown, owner approval) and, if allowed, buys a token through the VTpass sandbox, settling any unclear reply by requery so it never buys twice.
 6. Sends the token to the owner on Telegram, and records every step in a trace and a hash-chained ledger.
 
-The owner can `/kill` it mid-run from Telegram. Purchases above the auto-buy cap need the owner to tap Approve, and an unanswered request expires as a no.
+The owner can `/kill` it mid-run from Telegram. On its own it only buys up to the auto-buy cap (default NGN 5,000), inside the monthly budget and the cooldown. Anything else, including household requests like "buy units worth 50,000" or "buy 100 units", gets an approval card with Approve and Deny buttons that only the owner can tap; an unanswered request expires as a no. Nothing above the per-purchase ceiling (default NGN 100,000) is ever bought.
 
 ## What is real and what is simulated
 

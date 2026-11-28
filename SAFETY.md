@@ -18,10 +18,13 @@ The policy engine (`meterminder/policy.py`, `evaluate`) is the only path from a 
 | No earlier purchase still unconfirmed | | Hold | `test_unresolved_purchase_blocks_new_buy` |
 | One purchase per run | 1 | Deny | `test_one_buy_per_run` |
 | Whole naira, rounded down to the step, at least the minimum | NGN 500 step, NGN 1,000 min | Hold or deny | `test_amount_rounds_down_to_step` |
-| Hard maximum per purchase, even with approval | NGN 20,000 | Deny and alert | `test_hard_max_denied_even_with_approval` |
-| Monthly budget, counting unconfirmed purchases as spent | NGN 30,000 | Deny | `test_monthly_budget` |
-| Cooldown between purchases | 12 h | Hold | `test_cooldown_holds` |
-| Auto-buy cap; above it the owner must approve, matching amount, before expiry | NGN 5,000, 2 h | Ask | `test_valid_owner_approval_allows`, `test_bad_approvals_still_ask` |
+| Ceiling per purchase, even with approval | NGN 100,000 | Deny and alert | `test_ceiling_denied_even_with_approval` |
+| A valid owner approval (owner's Telegram ID, at least this amount, not expired) lets the owner override the next three rules | 2 h expiry | | `test_valid_owner_approval_allows`, `test_bad_approvals_still_ask` |
+| Auto-buy cap | NGN 5,000 | Ask the owner | `test_over_auto_cap_asks`, `test_big_amount_under_ceiling_asks_then_owner_can_approve` |
+| Monthly budget, counting unconfirmed purchases as spent | NGN 30,000 | Ask the owner | `test_monthly_budget_asks_and_owner_can_go_over` |
+| Cooldown between purchases | 12 h | Ask the owner | `test_cooldown_asks` |
+
+Without the owner, MeterMinder can only spend up to the auto-buy cap per purchase, inside the monthly budget and outside the cooldown. Anything else waits for the owner's tap, and an unanswered request expires as a no. Household members can ask for any amount ("buy units worth 50,000", "buy 100 units", converted at the band tariff), but only the owner can approve it.
 
 Around the engine:
 

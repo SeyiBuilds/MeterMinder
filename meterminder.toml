@@ -13,12 +13,12 @@ type = "prepaid"
 phone = "08011111111"
 
 [limits]
-auto_buy_cap_ngn = 5000      # above this, the owner must approve
-hard_max_ngn = 20000         # never spent in one purchase, even with approval
-monthly_budget_ngn = 30000   # includes purchases still awaiting confirmation
+auto_buy_cap_ngn = 5000      # buys up to this on its own; above it, the owner taps Approve or Deny
+hard_max_ngn = 100000        # ceiling per purchase: refused even with approval (catches typos and hijacks)
+monthly_budget_ngn = 30000   # automatic buys stay inside this; going over asks the owner
 min_amount_ngn = 1000
 amount_step_ngn = 500        # amounts are rounded down to this step
-cooldown_hours = 12          # minimum gap between purchases
+cooldown_hours = 12          # a second purchase this soon asks the owner first
 max_buys_per_run = 1
 approval_ttl_hours = 2       # unanswered approvals expire as a deny
 

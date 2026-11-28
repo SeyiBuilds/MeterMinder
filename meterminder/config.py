@@ -32,7 +32,7 @@ class Meter:
 @dataclass(frozen=True)
 class Limits:
     auto_buy_cap_ngn: int = 5000
-    hard_max_ngn: int = 20000
+    hard_max_ngn: int = 100000
     monthly_budget_ngn: int = 30000
     min_amount_ngn: int = 1000
     amount_step_ngn: int = 500
@@ -157,7 +157,7 @@ def load_config(
     lim = raw.get("limits", {})
     limits = Limits(
         auto_buy_cap_ngn=_positive_int(lim, "auto_buy_cap_ngn", 5000),
-        hard_max_ngn=_positive_int(lim, "hard_max_ngn", 20000),
+        hard_max_ngn=_positive_int(lim, "hard_max_ngn", 100000),
         monthly_budget_ngn=_positive_int(lim, "monthly_budget_ngn", 30000),
         min_amount_ngn=_positive_int(lim, "min_amount_ngn", 1000),
         amount_step_ngn=_positive_int(lim, "amount_step_ngn", 500),
@@ -165,10 +165,10 @@ def load_config(
         max_buys_per_run=_positive_int(lim, "max_buys_per_run", 1),
         approval_ttl_hours=_positive_number(lim, "approval_ttl_hours", 2),
     )
-    if not (limits.min_amount_ngn <= limits.auto_buy_cap_ngn <= limits.hard_max_ngn <= limits.monthly_budget_ngn):
-        raise ConfigError(
-            "limits must satisfy min_amount <= auto_buy_cap <= hard_max <= monthly_budget"
-        )
+    if not (limits.min_amount_ngn <= limits.auto_buy_cap_ngn <= limits.hard_max_ngn):
+        raise ConfigError("limits must satisfy min_amount <= auto_buy_cap <= hard_max")
+    if limits.monthly_budget_ngn < limits.auto_buy_cap_ngn:
+        raise ConfigError("limits.monthly_budget_ngn must be at least the auto-buy cap")
 
     base_url = merged_env.get("VTPASS_BASE_URL", SANDBOX_BASE_URL).strip().rstrip("/")
     if base_url != SANDBOX_BASE_URL:

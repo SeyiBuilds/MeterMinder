@@ -300,3 +300,25 @@ def test_mislabelled_windows_1252_file_decodes_cleanly(tmp_path):
     f.write_bytes("Content-Type: text/plain; charset=utf-8\nTotal due ..... £94.20 at the Café\n".encode("cp1252"))
     text = read_document(f)
     assert "£94.20" in text and "Café" in text and "�" not in text
+
+
+def test_units_request_becomes_naira_and_asks_when_large(world):
+    world.set_units(30)
+    world.bot.say(OWNER, "buy 800 units")
+    s = world.agent().run()
+    assert s.outcome == "asked"
+    card_text = [t for t in world.sends() if t.startswith("Approval needed")][-1]
+    assert "Units: about 800 kWh" in card_text or "Units: about 80" in card_text
+
+
+def test_member_can_request_big_amount_but_only_owner_approves(world):
+    world.set_units(30)
+    world.bot.say(MEMBER, "abeg buy light worth 50k")
+    assert world.agent().run().outcome == "asked"
+    approval_id = AgentState.load(world.cfg.state_dir / "agent.json").pending_approval["id"]
+    world.bot.tap(MEMBER, f"approve:{approval_id}")
+    assert world.agent().run().outcome == "waiting"
+    world.bot.tap(OWNER, f"approve:{approval_id}")
+    s = world.agent().run()
+    assert s.outcome == "bought"
+    assert world.transport.calls[-1][1]["amount"] == 50000

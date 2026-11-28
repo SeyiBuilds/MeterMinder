@@ -434,6 +434,15 @@ class Agent:
         amount = int(math.ceil(amount / step) * step)
         return min(max(amount, lim.min_amount_ngn), lim.auto_buy_cap_ngn)
 
+    def requested_amount(self, fact: dict[str, Any], meter: MeterState) -> int | None:
+        """Naira a household request asks for: stated directly, or converted from units at the band tariff."""
+        if fact.get("amount_ngn"):
+            return int(fact["amount_ngn"])
+        if fact.get("units_kwh") and fact.get("kind") != "reading":
+            step = self.cfg.limits.amount_step_ngn
+            return int(math.ceil(amount_for(float(fact["units_kwh"]), meter.band) / step) * step)
+        return None
+
     def recent_facts(self) -> list[dict[str, Any]]:
         now = self.now()
         keep = []
@@ -577,7 +586,7 @@ class Agent:
                 "buy_below_days": self.cfg.household.buy_below_days, "suggested_amount_ngn": suggested,
                 "auto_buy_cap_ngn": self.cfg.limits.auto_buy_cap_ngn,
                 "budget_left_ngn": max(self.cfg.limits.monthly_budget_ngn - self.purchaser.ledger.month_committed_ngn(now), 0),
-                "facts": [{k: f[k] for k in ("id", "source", "sender_role", "kind", "summary", "instruction", "amount_ngn", "suspicious")}
+                "facts": [{k: f.get(k) for k in ("id", "source", "sender_role", "kind", "summary", "instruction", "amount_ngn", "units_kwh", "suspicious")}
                           for f in facts if f in instructions or f["instruction"] not in ("buy", "hold") or f["sender_role"] not in ("owner", "member")],
             }
             plan_dict = brain.plan(situation)
@@ -616,7 +625,7 @@ class Agent:
         need_verified = approval is not None or days_left < self.cfg.household.buy_below_days or bool(trusted_buys)
         amount = plan_dict["amount_ngn"]
         if plan_dict["action"] == "buy" and approval is None:
-            grounded = trusted_buys[-1]["amount_ngn"] if trusted_buys and trusted_buys[-1]["amount_ngn"] else suggested
+            grounded = (self.requested_amount(trusted_buys[-1], meter) if trusted_buys else None) or suggested
             if not (0.5 * grounded <= amount <= 1.5 * grounded):
                 self.log("decided", "code", {"step": "amount check", "planner_amount_ngn": amount, "used_amount_ngn": grounded,
                                              "reason": "planner amount was far from the forecast or the trusted request"})
@@ -641,8 +650,12 @@ class Agent:
             expires = now + timedelta(hours=self.cfg.limits.approval_ttl_hours)
             self.state.pending_approval = {"id": approval_id, "amount_ngn": decision.amount_ngn, "reason": plan.reason,
                                            "status": "pending", "expires_at": expires.isoformat(), "facts_used": plan_dict["facts_used"]}
-            self.notify(card("Approval needed", [("Amount", ngn(decision.amount_ngn)), ("Days left", f"{days_left:.1f}"),
-                                                 ("Why", "household asked" if trusted_buys else f"{days_left:.1f} days of units left"), ("Expires", expires.astimezone(LAGOS).strftime("%H:%M WAT") + ", no answer means no")]),
+            requester = trusted_buys[-1]["sender_role"].title() if trusted_buys else "Forecast"
+            units_est = units_for(decision.amount_ngn, meter.band)
+            self.notify(card("Approval needed", [("Amount", ngn(decision.amount_ngn)),
+                                                 ("Units", f"about {units_est:.0f} kWh (about {units_est / meter.daily_kwh:.0f} days)"),
+                                                 ("Requested by", requester), ("Days left now", f"{days_left:.1f}"),
+                                                 ("Why asking", decision.reasons[0].split(";")[0].split(":")[0][:70]), ("Expires", expires.astimezone(LAGOS).strftime("%H:%M WAT") + ", no answer means no")]),
                         buttons=[[{"text": f"Approve NGN {decision.amount_ngn:,}", "callback_data": f"approve:{approval_id}"},
                                   {"text": "Deny", "callback_data": f"deny:{approval_id}"}]])
             return RunSummary("", "asked", f"approval requested for NGN {decision.amount_ngn:,}")

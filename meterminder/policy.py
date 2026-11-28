@@ -148,34 +148,37 @@ def evaluate(plan: Plan, ctx: Context, rules: Rules) -> Decision:
 
     checked.append("hard_max")
     if rounded > lim.hard_max_ngn:
-        return stop(Verdict.DENY, f"NGN {rounded:,} is above the NGN {lim.hard_max_ngn:,} hard maximum, even with approval", rounded, alert=True)
+        return stop(Verdict.DENY, f"NGN {rounded:,} is above the NGN {lim.hard_max_ngn:,} ceiling; lower the amount or raise hard_max_ngn", rounded, alert=True)
 
-    checked.append("monthly_budget")
-    if ctx.month_committed_ngn + rounded > lim.monthly_budget_ngn:
-        left = max(lim.monthly_budget_ngn - ctx.month_committed_ngn, 0)
-        return stop(Verdict.DENY, f"NGN {rounded:,} would pass the monthly budget; NGN {left:,} left", rounded)
-
-    checked.append("cooldown")
-    if ctx.last_purchase_at is not None:
-        wait = ctx.last_purchase_at + timedelta(hours=lim.cooldown_hours) - ctx.now
-        if wait > timedelta(0):
-            hours = wait.total_seconds() / 3600
-            return stop(Verdict.HOLD, f"cooldown: last purchase was under {lim.cooldown_hours:g}h ago ({hours:.1f}h left)", rounded)
-
-    checked.append("auto_buy_cap")
-    if rounded > lim.auto_buy_cap_ngn:
-        a = ctx.approval
-        valid = (
-            a is not None
-            and rules.owner_id is not None
-            and a.approved_by == rules.owner_id
-            and a.amount_ngn >= rounded
-            and ctx.now < a.expires_at
-        )
-        if not valid:
-            return stop(Verdict.ASK, f"NGN {rounded:,} is above the NGN {lim.auto_buy_cap_ngn:,} auto-buy cap; owner approval needed", rounded)
+    a = ctx.approval
+    approved = (
+        a is not None
+        and rules.owner_id is not None
+        and a.approved_by == rules.owner_id
+        and a.amount_ngn >= rounded
+        and ctx.now < a.expires_at
+    )
+    checked.append("owner_approval")
+    if approved:
+        # The owner tapped Approve for this amount: the cap, monthly budget and cooldown are the
+        # owner's to override. The ceiling, allowlist, kill switch and settlement checks above still held.
         reasons = [f"owner approved NGN {a.amount_ngn:,}"]
     else:
+        checked.append("auto_buy_cap")
+        if rounded > lim.auto_buy_cap_ngn:
+            return stop(Verdict.ASK, f"NGN {rounded:,} is above the NGN {lim.auto_buy_cap_ngn:,} auto-buy cap; owner approval needed", rounded)
+
+        checked.append("monthly_budget")
+        if ctx.month_committed_ngn + rounded > lim.monthly_budget_ngn:
+            left = max(lim.monthly_budget_ngn - ctx.month_committed_ngn, 0)
+            return stop(Verdict.ASK, f"NGN {rounded:,} would pass the monthly budget (NGN {left:,} left); owner approval needed", rounded)
+
+        checked.append("cooldown")
+        if ctx.last_purchase_at is not None:
+            wait = ctx.last_purchase_at + timedelta(hours=lim.cooldown_hours) - ctx.now
+            if wait > timedelta(0):
+                hours = wait.total_seconds() / 3600
+                return stop(Verdict.ASK, f"cooldown: last purchase was under {lim.cooldown_hours:g}h ago ({hours:.1f}h left); owner approval needed", rounded)
         reasons = []
 
     reasons.append(plan.reason or "within all limits")

@@ -30,7 +30,7 @@ def test_allows_normal_buy():
     d = evaluate(buy(3000), ctx(), RULES)
     assert d.verdict is Verdict.ALLOW
     assert d.amount_ngn == 3000
-    assert d.rules_checked[-1] == "auto_buy_cap"
+    assert d.rules_checked[-3:] == ["auto_buy_cap", "monthly_budget", "cooldown"]
 
 
 def test_kill_switch_beats_everything():
@@ -98,20 +98,28 @@ def test_below_minimum_denied():
     assert evaluate(buy(900), ctx(), RULES).verdict is Verdict.DENY
 
 
-def test_hard_max_denied_even_with_approval():
-    approval = Approval(OWNER, 50_000, NOW + timedelta(hours=1))
-    d = evaluate(buy(50_000), ctx(approval=approval), RULES)
+def test_ceiling_denied_even_with_approval():
+    approval = Approval(OWNER, 150_000, NOW + timedelta(hours=1))
+    d = evaluate(buy(150_000), ctx(approval=approval), RULES)
     assert d.verdict is Verdict.DENY and d.alert
 
 
-def test_monthly_budget():
-    assert evaluate(buy(3000), ctx(month_committed_ngn=28_000), RULES).verdict is Verdict.DENY
+def test_big_amount_under_ceiling_asks_then_owner_can_approve():
+    assert evaluate(buy(50_000), ctx(), RULES).verdict is Verdict.ASK
+    approval = Approval(OWNER, 50_000, NOW + timedelta(hours=1))
+    assert evaluate(buy(50_000), ctx(approval=approval), RULES).verdict is Verdict.ALLOW
+
+
+def test_monthly_budget_asks_and_owner_can_go_over():
+    assert evaluate(buy(3000), ctx(month_committed_ngn=28_000), RULES).verdict is Verdict.ASK
     assert evaluate(buy(2000), ctx(month_committed_ngn=28_000), RULES).verdict is Verdict.ALLOW
+    approval = Approval(OWNER, 3000, NOW + timedelta(hours=1))
+    assert evaluate(buy(3000), ctx(month_committed_ngn=28_000, approval=approval), RULES).verdict is Verdict.ALLOW
 
 
-def test_cooldown_holds():
+def test_cooldown_asks():
     d = evaluate(buy(3000), ctx(last_purchase_at=NOW - timedelta(hours=3)), RULES)
-    assert d.verdict is Verdict.HOLD
+    assert d.verdict is Verdict.ASK
     assert evaluate(buy(3000), ctx(last_purchase_at=NOW - timedelta(hours=13)), RULES).verdict is Verdict.ALLOW
 
 
