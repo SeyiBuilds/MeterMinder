@@ -40,8 +40,8 @@
  "alerts_sent": [],
  "fact_counter": 2,
  "meter": {
-  "units_kwh": 5.0,
-  "updated_at": "2026-11-28T14:57:39Z",
+  "units_kwh": 52.194,
+  "updated_at": "2026-11-28T15:01:30Z",
   "band": "B",
   "load_kw": 0.4,
   "supply_hours_per_day": 18.0,
@@ -51,6 +51,12 @@
     "kind": "reading",
     "value": 5.0,
     "source": "owner via telegram"
+   },
+   {
+    "ts": "2026-11-28T15:01:30Z",
+    "kind": "credit",
+    "value": 47.21307937193115,
+    "source": "purchase 2026112816015ee9b75decfb"
    }
   ]
  }
