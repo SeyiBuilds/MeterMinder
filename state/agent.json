@@ -1,0 +1,17 @@
+{
+ "telegram_offset": null,
+ "processed_files": [],
+ "queued_messages": [],
+ "facts": [],
+ "pending_approval": null,
+ "alerts_sent": [],
+ "fact_counter": 0,
+ "meter": {
+  "units_kwh": 40.0,
+  "updated_at": "2026-11-28T13:24:30Z",
+  "band": "B",
+  "load_kw": 0.4,
+  "supply_hours_per_day": 18.0,
+  "readings": []
+ }
+}
