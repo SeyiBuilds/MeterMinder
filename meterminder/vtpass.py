@@ -127,7 +127,7 @@ def classify(request_id: str, data: dict[str, Any] | None, *, is_requery: bool =
         return PayResult(Outcome.UNKNOWN, request_id, None, "unexpected response shape", raw=data if isinstance(data, dict) else None)
 
     code = str(data.get("code"))
-    description = str(data.get("response_description") or "").strip()
+    description = str(data.get("response_description") or data.get("message") or "").strip()
     content = data.get("content") if isinstance(data.get("content"), dict) else {}
     txn = content.get("transactions") if isinstance(content.get("transactions"), dict) else {}
 
@@ -195,7 +195,7 @@ class VTpassClient:
         content = data.get("content") if isinstance(data, dict) and isinstance(data.get("content"), dict) else {}
         if data.get("code") == "000" and not content.get("error") and content.get("Customer_Name"):
             return VerifyResult(True, str(content["Customer_Name"]).strip(), "meter verified", data)
-        reason = content.get("error") or data.get("response_description") or f"code {data.get('code')}"
+        reason = content.get("error") or data.get("response_description") or data.get("message") or f"code {data.get('code')}"
         hint = CODE_HINTS.get(str(data.get("code")))
         return VerifyResult(False, None, f"meter not verified: {reason}" + (f" ({hint})" if hint else ""), data)
 
