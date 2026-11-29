@@ -1,11 +1,16 @@
 name: MeterMinder agent
+run-name: ${{ github.event_name == 'schedule' && 'Scheduled run' || (inputs.trigger == 'timer' && 'Scheduled run (timer)' || 'Manual run') }}
 
 # Runs unattended every 10 minutes (GitHub may delay scheduled runs by a few minutes).
 # State (ledger, traces, virtual meter, Telegram offset) lives on the `state` branch.
 on:
   schedule:
     - cron: "4-59/10 * * * *"   # every 10 min at :04, :14, ... (off the top-of-hour rush)
-  workflow_dispatch:
+  workflow_dispatch:   # also called every 10 min by an external timer with inputs.trigger = "timer"
+    inputs:
+      trigger:
+        description: "Who started this run"
+        default: "manual"
 
 permissions:
   contents: write   # push state to the state branch
@@ -19,6 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
+      MM_TRIGGER: ${{ inputs.trigger }}
       MM_MODE: ${{ vars.MM_MODE || 'mock' }}
       MM_LLM: ${{ vars.MM_LLM || 'ollama' }}
       MM_LLM_MODEL: ${{ vars.MM_LLM_MODEL || 'qwen2.5:3b' }}

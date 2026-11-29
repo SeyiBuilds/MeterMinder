@@ -507,7 +507,10 @@ class Agent:
         self.trace.listeners.append(monitor)
         self.purchaser = self.purchaser_factory(self.trace, self.is_killed)
         brain = self.brain_factory(self.trace)
-        trigger = {"schedule": "scheduled run", "workflow_dispatch": "manual dispatch"}.get(os.environ.get("GITHUB_EVENT_NAME", ""), "command line")
+        event = os.environ.get("GITHUB_EVENT_NAME", "")
+        if event == "workflow_dispatch" and os.environ.get("MM_TRIGGER") == "timer":
+            event = "timer"
+        trigger = {"schedule": "scheduled run", "timer": "scheduled run (timer)", "workflow_dispatch": "manual dispatch"}.get(event, "command line")
         self.log("start", "agent", {"mode": self.cfg.mode, "llm": brain.provider.name, "trigger": trigger})
         try:
             summary = self._run(brain, inbox or self.cfg.inbox_dir, defer_llm)
