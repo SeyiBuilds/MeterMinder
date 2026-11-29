@@ -1,0 +1,4 @@
+{"run_id": "20261129-125018-328c", "seq": 1, "ts": "2026-11-29T12:50:18Z", "kind": "start", "actor": "agent", "data": {"mode": "sandbox", "llm": "ollama", "trigger": "scheduled run (timer)"}}
+{"run_id": "20261129-125018-328c", "seq": 2, "ts": "2026-11-29T12:50:18Z", "kind": "saw", "actor": "telegram", "data": {"source": "telegram", "role": "owner", "text": "buy 6k worth of units"}}
+{"run_id": "20261129-125018-328c", "seq": 3, "ts": "2026-11-29T12:50:18Z", "kind": "decided", "actor": "code", "data": {"step": "defer", "reason": "this run needs the model; starting it and running again"}}
+{"run_id": "20261129-125018-328c", "seq": 4, "ts": "2026-11-29T12:50:18Z", "kind": "end", "actor": "agent", "data": {"outcome": "needs_model", "detail": "model needed", "llm_calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "ngn_spent": 0}}
