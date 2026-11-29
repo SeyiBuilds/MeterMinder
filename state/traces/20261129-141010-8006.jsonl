@@ -1,0 +1,3 @@
+{"run_id": "20261129-141010-8006", "seq": 1, "ts": "2026-11-29T14:10:10Z", "kind": "start", "actor": "agent", "data": {"mode": "sandbox", "llm": "ollama", "trigger": "scheduled run (timer)"}}
+{"run_id": "20261129-141010-8006", "seq": 2, "ts": "2026-11-29T14:10:10Z", "kind": "saw", "actor": "code", "data": {"source": "meter", "units_kwh": 105.954, "days_left": 14.72, "supply_hours_per_day": 18.0, "suggested_amount_ngn": 1000}}
+{"run_id": "20261129-141010-8006", "seq": 3, "ts": "2026-11-29T14:10:10Z", "kind": "end", "actor": "agent", "data": {"outcome": "waiting", "detail": "waiting for the owner to approve or deny", "llm_calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "ngn_spent": 0}}
