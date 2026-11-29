@@ -1,5 +1,5 @@
 {
- "telegram_offset": 32198015,
+ "telegram_offset": 32198021,
  "processed_files": [],
  "queued_messages": [],
  "facts": [
@@ -82,6 +82,22 @@
    "confidence": 1.0,
    "sender_id": 7130680780,
    "ts": "2026-11-29T12:51:28.887965+00:00"
+  },
+  {
+   "id": "f7",
+   "source": "telegram",
+   "sender_role": "owner",
+   "kind": "other",
+   "summary": "could not be read",
+   "units_kwh": null,
+   "instruction": "none",
+   "amount_ngn": null,
+   "supply_hours_per_day": null,
+   "suspicious": false,
+   "suspicion_reason": "",
+   "confidence": 0.0,
+   "sender_id": 7130680780,
+   "ts": "2026-11-29T13:21:11.645049+00:00"
   }
  ],
  "pending_approval": {
@@ -98,10 +114,10 @@
   "sus:fe271e5b496d",
   "ask:21ebca2c723d"
  ],
- "fact_counter": 6,
+ "fact_counter": 7,
  "meter": {
-  "units_kwh": 106.254,
-  "updated_at": "2026-11-29T13:10:13Z",
+  "units_kwh": 106.199,
+  "updated_at": "2026-11-29T13:21:11Z",
   "band": "B",
   "load_kw": 0.4,
   "supply_hours_per_day": 18.0,
