@@ -84,15 +84,24 @@
    "ts": "2026-11-29T12:51:28.887965+00:00"
   }
  ],
- "pending_approval": null,
+ "pending_approval": {
+  "id": "eb99ee53",
+  "amount_ngn": 6000,
+  "reason": "Owner explicitly asked for 6k worth of electricity units",
+  "status": "pending",
+  "expires_at": "2026-11-29T15:02:03.866216+00:00",
+  "facts_used": [
+   "f6"
+  ]
+ },
  "alerts_sent": [
   "sus:fe271e5b496d",
   "ask:21ebca2c723d"
  ],
  "fact_counter": 6,
  "meter": {
-  "units_kwh": 106.348,
-  "updated_at": "2026-11-29T12:51:28Z",
+  "units_kwh": 106.295,
+  "updated_at": "2026-11-29T13:02:03Z",
   "band": "B",
   "load_kw": 0.4,
   "supply_hours_per_day": 18.0,
