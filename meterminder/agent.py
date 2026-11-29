@@ -607,7 +607,14 @@ class Agent:
             return RunSummary("", "waiting", "waiting for the owner to approve or deny")
         else:
             if pending and pending["status"] in ("denied", "expired"):
+                # A no (or no answer) settles that request, so the same message never asks again.
+                asked_at = datetime.fromisoformat(pending["expires_at"]) - timedelta(hours=self.cfg.limits.approval_ttl_hours)
+                for f in self.state.facts:
+                    if f["instruction"] == "buy" and (f["id"] in pending.get("facts_used", []) or datetime.fromisoformat(f["ts"]) <= asked_at):
+                        f["consumed"] = True
                 self.state.pending_approval = None
+                facts = self.recent_facts()
+                trusted_buys = [f for f in trusted_buys if not f.get("consumed")]
             needs_plan = days_left < self.cfg.household.buy_below_days or trusted_buys or any(f["ts"] == now.isoformat() for f in facts)
             if not needs_plan:
                 self.log("decided", "code", {"step": "plan", "provider": "code", "action": "hold", "reason": f"{days_left:.1f} days left; nothing new to act on"})

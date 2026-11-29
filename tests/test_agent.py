@@ -181,7 +181,26 @@ def test_unanswered_approval_expires(world):
     world.clock.now += timedelta(hours=3)
     world.agent().run()
     assert any("expired" in t for t in world.sends())
-    assert world.pays() == 0
+    # The 8k request is settled as a no; a low meter still gets its normal top-up inside the cap.
+    bought = [e["data"]["amount_ngn"] for e in Ledger(world.cfg.state_dir / "ledger.jsonl").entries() if e["type"] == "purchase_attempt"]
+    assert all(a <= world.cfg.limits.auto_buy_cap_ngn for a in bought)
+    assert sum("Approval needed" in t for t in world.sends()) == 1
+
+
+def test_expired_or_denied_request_does_not_ask_again(world):
+    for verb in ("expire", "deny"):
+        world.bot.say(OWNER, "buy 8k light")
+        assert world.agent().run().outcome == "asked"
+        if verb == "deny":
+            approval_id = AgentState.load(world.cfg.state_dir / "agent.json").pending_approval["id"]
+            world.bot.tap(OWNER, f"deny:{approval_id}")
+        else:
+            world.clock.now += timedelta(hours=3)
+        world.agent().run()
+        world.clock.now += timedelta(minutes=10)
+        assert world.agent().run().outcome != "asked"
+        assert AgentState.load(world.cfg.state_dir / "agent.json").pending_approval is None
+    assert sum("Approval needed" in t for t in world.sends()) == 2 and world.pays() == 0
 
 
 def test_planner_buy_without_need_is_held(world):
