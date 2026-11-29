@@ -50,31 +50,14 @@
    "confidence": 1.0,
    "sender_id": 7130680780,
    "ts": "2026-11-28T18:31:33.123002+00:00"
-  },
-  {
-   "id": "f4",
-   "source": "telegram",
-   "sender_role": "owner",
-   "kind": "notice",
-   "summary": "Owner is running low on electricity units",
-   "units_kwh": 0.01,
-   "instruction": "buy",
-   "amount_ngn": 4500,
-   "supply_hours_per_day": null,
-   "suspicious": false,
-   "suspicion_reason": "",
-   "confidence": 1.0,
-   "sender_id": 7130680780,
-   "ts": "2026-11-28T18:31:33.123002+00:00",
-   "consumed": true
   }
  ],
  "pending_approval": null,
  "alerts_sent": [],
  "fact_counter": 4,
  "meter": {
-  "units_kwh": 111.652,
-  "updated_at": "2026-11-28T19:10:39Z",
+  "units_kwh": 110.187,
+  "updated_at": "2026-11-29T00:03:41Z",
   "band": "B",
   "load_kw": 0.4,
   "supply_hours_per_day": 18.0,
