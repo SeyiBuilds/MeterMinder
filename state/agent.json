@@ -4,38 +4,6 @@
  "queued_messages": [],
  "facts": [
   {
-   "id": "f5",
-   "source": "telegram",
-   "sender_role": "owner",
-   "kind": "reading",
-   "summary": "Meter reading is 60.7kWh, but unit asks for 6000kW worth of units",
-   "units_kwh": 60.7,
-   "instruction": "buy",
-   "amount_ngn": 6000000,
-   "supply_hours_per_day": null,
-   "suspicious": true,
-   "suspicion_reason": "The sender is asking for a unit value that is much higher than the current meter reading, which is unusual and could be a suspicious request for a payment or a meter reading error.",
-   "confidence": 0.8,
-   "sender_id": 7130680780,
-   "ts": "2026-11-29T11:41:00.382080+00:00"
-  },
-  {
-   "id": "f6",
-   "source": "telegram",
-   "sender_role": "owner",
-   "kind": "notice",
-   "summary": "Owner asks for 6k worth of electricity units",
-   "units_kwh": null,
-   "instruction": "buy",
-   "amount_ngn": 6000,
-   "supply_hours_per_day": null,
-   "suspicious": false,
-   "suspicion_reason": "",
-   "confidence": 1.0,
-   "sender_id": 7130680780,
-   "ts": "2026-11-29T12:51:28.887965+00:00"
-  },
-  {
    "id": "f7",
    "source": "telegram",
    "sender_role": "owner",
@@ -52,24 +20,15 @@
    "ts": "2026-11-29T13:21:11.645049+00:00"
   }
  ],
- "pending_approval": {
-  "id": "5a60f139",
-  "amount_ngn": 6000,
-  "reason": "the household asked to buy",
-  "status": "pending",
-  "expires_at": "2026-11-29T19:10:13.370439+00:00",
-  "facts_used": [
-   "f6"
-  ]
- },
+ "pending_approval": null,
  "alerts_sent": [
   "sus:fe271e5b496d",
   "ask:21ebca2c723d"
  ],
  "fact_counter": 7,
  "meter": {
-  "units_kwh": 104.503,
-  "updated_at": "2026-11-29T19:00:15Z",
+  "units_kwh": 104.453,
+  "updated_at": "2026-11-29T19:10:18Z",
   "band": "B",
   "load_kw": 0.4,
   "supply_hours_per_day": 18.0,
