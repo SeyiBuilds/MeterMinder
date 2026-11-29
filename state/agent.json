@@ -4,22 +4,6 @@
  "queued_messages": [],
  "facts": [
   {
-   "id": "f2",
-   "source": "telegram",
-   "sender_role": "owner",
-   "kind": "reading",
-   "summary": "Meter shows 5 units left",
-   "units_kwh": 5.0,
-   "instruction": "none",
-   "amount_ngn": null,
-   "supply_hours_per_day": null,
-   "suspicious": false,
-   "suspicion_reason": "",
-   "confidence": 1.0,
-   "sender_id": 7130680780,
-   "ts": "2026-11-28T14:57:39.416194+00:00"
-  },
-  {
    "id": "f3",
    "source": "telegram",
    "sender_role": "owner",
@@ -100,8 +84,8 @@
  ],
  "fact_counter": 7,
  "meter": {
-  "units_kwh": 105.754,
-  "updated_at": "2026-11-29T14:50:11Z",
+  "units_kwh": 105.703,
+  "updated_at": "2026-11-29T15:00:21Z",
   "band": "B",
   "load_kw": 0.4,
   "supply_hours_per_day": 18.0,
