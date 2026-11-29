@@ -4,22 +4,6 @@
  "queued_messages": [],
  "facts": [
   {
-   "id": "f3",
-   "source": "telegram",
-   "sender_role": "owner",
-   "kind": "notice",
-   "summary": "The sender role: owner is just stating a greeting.",
-   "units_kwh": null,
-   "instruction": "none",
-   "amount_ngn": null,
-   "supply_hours_per_day": null,
-   "suspicious": false,
-   "suspicion_reason": "",
-   "confidence": 1.0,
-   "sender_id": 7130680780,
-   "ts": "2026-11-28T18:31:33.123002+00:00"
-  },
-  {
    "id": "f5",
    "source": "telegram",
    "sender_role": "owner",
@@ -84,8 +68,8 @@
  ],
  "fact_counter": 7,
  "meter": {
-  "units_kwh": 104.653,
-  "updated_at": "2026-11-29T18:30:13Z",
+  "units_kwh": 104.603,
+  "updated_at": "2026-11-29T18:40:12Z",
   "band": "B",
   "load_kw": 0.4,
   "supply_hours_per_day": 18.0,
