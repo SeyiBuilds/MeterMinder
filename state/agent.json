@@ -10,8 +10,8 @@
  ],
  "fact_counter": 7,
  "meter": {
-  "units_kwh": 83.644,
-  "updated_at": "2026-12-02T16:30:17Z",
+  "units_kwh": 83.594,
+  "updated_at": "2026-12-02T16:40:12Z",
   "band": "B",
   "load_kw": 0.4,
   "supply_hours_per_day": 18.0,
