@@ -95,4 +95,10 @@ jobs:
           if git diff --cached --quiet; then echo "no state change"; exit 0; fi
           git -c user.name="MeterMinder" -c user.email="meterminder@users.noreply.github.com" \
             commit -q -m "State after run ${GITHUB_RUN_ID}"
-          git push -q origin HEAD:refs/heads/state
+          # GitHub sometimes rejects a push with a server error (seen 5 and 11 Dec).
+          # Retry so a run's ledger entry is never lost, since the monthly budget reads it.
+          for i in 1 2 3 4; do
+            git push -q origin HEAD:refs/heads/state && exit 0
+            echo "push failed (attempt $i), retrying"; sleep $((i * 10))
+          done
+          exit 1
