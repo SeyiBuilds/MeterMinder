@@ -10,8 +10,8 @@
  ],
  "fact_counter": 7,
  "meter": {
-  "units_kwh": 14.401,
-  "updated_at": "2026-12-17T22:00:18Z",
+  "units_kwh": 54.808,
+  "updated_at": "2026-12-17T22:12:31Z",
   "band": "B",
   "load_kw": 0.4,
   "supply_hours_per_day": 18.0,
@@ -39,6 +39,12 @@
     "kind": "credit",
     "value": 40.46835374736956,
     "source": "purchase 2026121208214998662e9dc7"
+   },
+   {
+    "ts": "2026-12-17T22:12:31Z",
+    "kind": "credit",
+    "value": 40.46835374736956,
+    "source": "purchase 2026121723128b2404843e71"
    }
   ]
  }
