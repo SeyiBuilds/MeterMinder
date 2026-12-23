@@ -1,17 +1,34 @@
 {
- "telegram_offset": 32198021,
+ "telegram_offset": 32198024,
  "processed_files": [],
  "queued_messages": [],
- "facts": [],
+ "facts": [
+  {
+   "id": "f8",
+   "source": "telegram",
+   "sender_role": "owner",
+   "kind": "notice",
+   "summary": "Owner instructed to stop purchasing electricity",
+   "units_kwh": null,
+   "instruction": "hold",
+   "amount_ngn": null,
+   "supply_hours_per_day": null,
+   "suspicious": false,
+   "suspicion_reason": "",
+   "confidence": 1.0,
+   "sender_id": 7130680780,
+   "ts": "2026-12-23T14:01:49.329227+00:00"
+  }
+ ],
  "pending_approval": null,
  "alerts_sent": [
   "sus:fe271e5b496d",
   "ask:21ebca2c723d"
  ],
- "fact_counter": 7,
+ "fact_counter": 8,
  "meter": {
-  "units_kwh": 54.546,
-  "updated_at": "2026-12-23T13:50:17Z",
+  "units_kwh": 54.488,
+  "updated_at": "2026-12-23T14:01:49Z",
   "band": "B",
   "load_kw": 0.4,
   "supply_hours_per_day": 18.0,
